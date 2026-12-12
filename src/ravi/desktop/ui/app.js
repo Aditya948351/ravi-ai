@@ -84,15 +84,18 @@ async function sendPrompt() {
   els.promptInput.value = "";
   els.sendBtn.disabled = true;
   appendMessage("user", prompt);
+  const pendingMsg = appendMessage("event", `Running ${els.modelSelect.value}...`);
 
   try {
     const res = await api().run_prompt(prompt, els.modelSelect.value);
+    pendingMsg.remove();
     for (const ev of res.events || []) {
       appendMessage("event", `[${ev.kind}] ${ev.message}`);
     }
     appendMessage("assistant", res.reply);
     await refreshState();
   } catch (err) {
+    pendingMsg.remove();
     appendMessage("assistant", `Error: ${err}`);
   } finally {
     els.sendBtn.disabled = false;

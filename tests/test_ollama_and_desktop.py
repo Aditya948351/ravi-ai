@@ -84,3 +84,14 @@ def test_find_local_ollama_exe_prefers_project_runtime(tmp_path: Path) -> None:
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")
     assert find_local_ollama_exe(tmp_path) == exe
+
+
+def test_execute_coding_tool_handles_aliases_and_missing_keys(tmp_path: Path) -> None:
+    out = execute_coding_tool(
+        tmp_path, "write_file", {"file": "index.html", "code": "<h1>Hi</h1>"}
+    )
+    assert out == "Wrote index.html"
+    assert (tmp_path / "index.html").read_text(encoding="utf-8") == "<h1>Hi</h1>"
+
+    err_out = execute_coding_tool(tmp_path, "write_file", {"content": "missing path"})
+    assert err_out.startswith("Tool error (write_file):")

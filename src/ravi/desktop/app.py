@@ -52,7 +52,10 @@ class DesktopAPI:
         if self._window is not None:
             import webview
 
-            picked = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+            dialog_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+            if dialog_type is None:
+                dialog_type = webview.FOLDER_DIALOG
+            picked = self._window.create_file_dialog(dialog_type)
             if picked:
                 self.workspace = Path(picked[0]).resolve()
         return {"workspace": str(self.workspace)}

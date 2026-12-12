@@ -157,17 +157,33 @@ def _safe_resolve(workspace: Path, rel_path: str) -> Path:
     return target
 
 
+def _pick_arg(args: dict[str, Any], *keys: str) -> str:
+    """Return the first non-empty string argument among alias keys."""
+    for key in keys:
+        if key in args and args[key] is not None:
+            return str(args[key])
+    raise KeyError(keys[0])
+
+
 def execute_coding_tool(workspace: Path, tool_name: str, args: dict[str, Any]) -> str:
     """Execute one local coding tool inside workspace and return text output."""
+    try:
+        return _execute_coding_tool_inner(workspace, tool_name, args)
+    except (KeyError, ValueError, OSError) as exc:
+        return f"Tool error ({tool_name}): {exc}"
+
+
+def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, Any]) -> str:
     if tool_name == "list_files":
         max_files = int(args.get("max_files", 100))
         files = list_project_files(workspace, max_files=max_files)
         return "\n".join(files) if files else "(workspace is empty)"
 
     if tool_name == "read_file":
-        target = _safe_resolve(workspace, str(args["path"]))
+        rel = _pick_arg(args, "path", "file", "filepath", "filename")
+        target = _safe_resolve(workspace, rel)
         if not target.is_file():
-            return f"Error: file not found: {args['path']}"
+            return f"Error: file not found: {rel}"
         start = int(args.get("start_line", 1))
         end = int(args.get("end_line", start + 119))
         return read_file_snippet(target, start_line=start, end_line=end)
@@ -179,25 +195,29 @@ def execute_coding_tool(workspace: Path, tool_name: str, args: dict[str, Any]) -
         return "\n".join(f"{p}:{ln}: {txt}" for p, ln, txt in matches)
 
     if tool_name == "edit_file":
-        target = _safe_resolve(workspace, str(args["path"]))
+        rel = _pick_arg(args, "path", "file", "filepath", "filename")
+        target = _safe_resolve(workspace, rel)
         if not target.is_file():
-            return f"Error: file not found: {args['path']}"
-        old = str(args["target"])
-        new = str(args["replacement"])
+            return f"Error: file not found: {rel}"
+        old = _pick_arg(args, "target", "old_text", "old")
+        new = _pick_arg(args, "replacement", "new_text", "new")
         content = target.read_text(encoding="utf-8")
         if old not in content:
-            return f"Error: target text not found in {args['path']}"
+            return f"Error: target text not found in {rel}"
         target.write_text(content.replace(old, new, 1), encoding="utf-8")
-        return f"Updated {args['path']}"
+        return f"Updated {rel}"
 
     if tool_name == "write_file":
-        target = _safe_resolve(workspace, str(args["path"]))
+        rel = _pick_arg(args, "path", "file", "filepath", "filename")
+        content = _pick_arg(args, "content", "text", "code")
+        target = _safe_resolve(workspace, rel)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(str(args["content"]), encoding="utf-8")
-        return f"Wrote {args['path']}"
+        target.write_text(content, encoding="utf-8")
+        return f"Wrote {rel}"
 
     if tool_name == "run_command":
-        res = run_shell_command(str(args["command"]), cwd=workspace, timeout=60)
+        cmd = _pick_arg(args, "command", "cmd")
+        res = run_shell_command(cmd, cwd=workspace, timeout=60)
         out = res.stdout.strip()
         err = res.stderr.strip()
         parts = [f"exit_code={res.returncode}"]
