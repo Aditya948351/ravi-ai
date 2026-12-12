@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ class DesktopAPI:
         self.ollama = OllamaClient(base_url=config.ollama_url)
         self._window: Any = None
         self.chat_history: list[dict[str, str]] = []
+        self._cancel_event = threading.Event()
 
     def attach_window(self, window: Any) -> None:
         """Bind the active pywebview window for native dialogs."""
@@ -260,8 +262,14 @@ class DesktopAPI:
             "stderr": res.stderr,
         }
 
+    def stop_prompt(self) -> dict[str, bool]:
+        """Request cancellation of the currently running prompt."""
+        self._cancel_event.set()
+        return {"ok": True}
+
     def run_prompt(self, prompt: str, model: str | None = None) -> dict[str, Any]:
         """Run the Qwen + Ollama coding loop and return events + reply."""
+        self._cancel_event.clear()
         chosen_model = (model or self._active_model()).strip()
         if chosen_model != self._active_model():
             self.config.workspace_models[str(self.workspace)] = chosen_model
@@ -289,6 +297,7 @@ class DesktopAPI:
             prompt=prompt,
             on_event=_collect,
             history=self.chat_history,
+            cancel_event=self._cancel_event,
         )
         self.chat_history.append({"role": "user", "content": prompt})
         self.chat_history.append({"role": "assistant", "content": reply})

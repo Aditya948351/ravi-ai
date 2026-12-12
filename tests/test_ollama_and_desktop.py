@@ -161,3 +161,33 @@ def test_desktop_api_create_folder_and_recent_workspaces(tmp_path: Path, monkeyp
     assert api.get_state()["selected_model"] == "qwen2.5-coder:7b"
     api.switch_workspace(str(proj_b))
     assert api.get_state()["selected_model"] == "qwen2.5-coder:3b"
+
+
+def test_run_coding_agent_stops_on_cancel_and_repeated_tool(tmp_path: Path) -> None:
+    import threading
+
+    ev = threading.Event()
+    ev.set()
+    fake = FakeOllamaClient(["unused"])
+    out = run_coding_agent(
+        client=fake,  # type: ignore[arg-type]
+        model="qwen2.5-coder:3b",
+        workspace=tmp_path,
+        prompt="hi",
+        cancel_event=ev,
+    )
+    assert out == "Stopped by user."
+
+    repeat_fake = FakeOllamaClient(
+        [
+            '```tool\n{"tool": "list_files", "args": {}}\n```',
+            '```tool\n{"tool": "list_files", "args": {}}\n```',
+        ]
+    )
+    rep_out = run_coding_agent(
+        client=repeat_fake,  # type: ignore[arg-type]
+        model="qwen2.5-coder:3b",
+        workspace=tmp_path,
+        prompt="loop",
+    )
+    assert "Stopped repeated tool call" in rep_out

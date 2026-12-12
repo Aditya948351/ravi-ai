@@ -603,6 +603,18 @@ select, input, textarea {
 
 .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+.stop-btn {
+  background: var(--err);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 0 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stop-btn.hidden, .primary-btn.hidden { display: none; }
+
 .statusbar {
   height: 22px;
   background: #0a0e14;

@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -423,6 +424,7 @@ def run_coding_agent(
     max_steps: int = 12,
     on_event: Callable[[str, str], None] | None = None,
     history: list[dict[str, Any]] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> str:
     """Run an iterative Qwen + Ollama coding loop with local file & test tools."""
     files_preview = list_project_files(workspace, max_files=40)
@@ -443,7 +445,10 @@ def run_coding_agent(
         }
     )
 
+    last_call: tuple[str, str] | None = None
     for step in range(1, max_steps + 1):
+        if cancel_event and cancel_event.is_set():
+            return "Stopped by user."
         if on_event:
             on_event("thinking", f"Step {step}/{max_steps}: asking {model}...")
 
@@ -454,6 +459,9 @@ def run_coding_agent(
         else:
             reply = client.chat(model=model, messages=messages)
             native_calls = []
+
+        if cancel_event and cancel_event.is_set():
+            return "Stopped by user."
 
         tool_calls = native_calls
         if not tool_calls:
@@ -466,6 +474,13 @@ def run_coding_agent(
 
         messages.append({"role": "assistant", "content": reply})
         for tool_name, args in tool_calls:
+            if cancel_event and cancel_event.is_set():
+                return "Stopped by user."
+            call_sig = (tool_name, json.dumps(args, sort_keys=True))
+            if call_sig == last_call:
+                return f"Stopped repeated tool call `{tool_name}`."
+            last_call = call_sig
+
             if on_event:
                 on_event("tool", f"{tool_name}({json.dumps(args)})")
 

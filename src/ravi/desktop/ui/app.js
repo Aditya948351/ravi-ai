@@ -35,12 +35,14 @@ const els = {
   aiProgressText: document.getElementById("aiProgressText"),
   promptInput: document.getElementById("promptInput"),
   sendBtn: document.getElementById("sendBtn"),
+  stopBtn: document.getElementById("stopBtn"),
   statusLeft: document.getElementById("statusLeft"),
   statusRight: document.getElementById("statusRight"),
 };
 
 const openTabs = new Map(); // path -> { content, dirty }
 let activePath = null;
+let isRunning = false;
 
 function api() {
   return window.pywebview && window.pywebview.api;
@@ -352,11 +354,14 @@ function appendMessage(role, text) {
 }
 
 async function sendPrompt() {
+  if (isRunning) return;
   const prompt = els.promptInput.value.trim();
   if (!prompt || !api()) return;
 
+  isRunning = true;
   els.promptInput.value = "";
-  els.sendBtn.disabled = true;
+  els.sendBtn.classList.add("hidden");
+  els.stopBtn.classList.remove("hidden");
   appendMessage("user", prompt);
 
   const startedAt = Date.now();
@@ -379,10 +384,18 @@ async function sendPrompt() {
     appendMessage("assistant", `Error: ${err}`);
   } finally {
     clearInterval(timerId);
+    isRunning = false;
     els.aiProgress.classList.add("hidden");
-    els.sendBtn.disabled = false;
+    els.stopBtn.classList.add("hidden");
+    els.sendBtn.classList.remove("hidden");
   }
 }
+
+els.stopBtn.addEventListener("click", async () => {
+  if (!api() || !isRunning) return;
+  els.aiProgressText.textContent = "Stopping after current step...";
+  await api().stop_prompt();
+});
 
 async function runShell() {
   const cmd = els.cmdInput.value.trim();
