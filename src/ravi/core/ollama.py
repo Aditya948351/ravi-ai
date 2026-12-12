@@ -207,7 +207,7 @@ class OllamaClient:
             "messages": messages,
             "stream": False,
             "keep_alive": "15m",
-            "options": {"temperature": 0.1, "num_ctx": 4096, "num_predict": 1024},
+            "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": 768},
         }
         if tools:
             payload["tools"] = tools
