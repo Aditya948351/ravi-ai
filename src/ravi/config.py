@@ -36,6 +36,8 @@ def default_connectors() -> dict[str, bool]:
 class RaviConfig:
     """Persisted local configuration for RAVI."""
 
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5-coder:7b"
     model_repo: str = PRESET_MODELS["qwen2.5-coder-7b"]["repo"]
     model_file: str = PRESET_MODELS["qwen2.5-coder-7b"]["file"]
     models_dir: str = str(DEFAULT_CONFIG_DIR / "models")
@@ -54,6 +56,8 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
     connectors = default_connectors()
     connectors.update(raw.get("connectors", {}))
     return RaviConfig(
+        ollama_url=raw.get("ollama_url", RaviConfig.ollama_url),
+        ollama_model=raw.get("ollama_model", RaviConfig.ollama_model),
         model_repo=raw.get("model_repo", RaviConfig.model_repo),
         model_file=raw.get("model_file", RaviConfig.model_file),
         models_dir=raw.get("models_dir", RaviConfig().models_dir),

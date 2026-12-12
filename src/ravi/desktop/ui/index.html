@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAVI — Local Coding Desktop</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="sun-dot"></div>
+        <div>
+          <h1>RAVI</h1>
+          <p class="subtitle">Local Qwen + Ollama</p>
+        </div>
+      </div>
+
+      <section class="panel-card">
+        <div class="card-header">
+          <span>Ollama Engine</span>
+          <button id="refreshBtn" class="ghost-btn" title="Refresh status">↻</button>
+        </div>
+        <div id="ollamaStatus" class="status-pill offline">Checking...</div>
+        <label class="field-label" for="modelSelect">Active Qwen Model</label>
+        <select id="modelSelect"></select>
+        <div id="ollamaHint" class="hint-text"></div>
+      </section>
+
+      <section class="panel-card files-card">
+        <div class="card-header">
+          <span>Workspace</span>
+          <button id="browseBtn" class="ghost-btn">Open</button>
+        </div>
+        <div id="workspacePath" class="workspace-path"></div>
+        <ul id="fileList" class="file-list"></ul>
+      </section>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="quick-actions">
+          <button class="chip" data-prompt="Analyse this project and list any bugs or failing tests.">Analyse project</button>
+          <button class="chip" data-prompt="Run pytest and fix any failing tests.">Fix failing tests</button>
+          <button class="chip" data-prompt="Review the code structure and suggest cleanups.">Code review</button>
+        </div>
+        <span class="badge">100% Offline · Zero API Keys</span>
+      </header>
+
+      <section id="chatFeed" class="chat-feed">
+        <div class="welcome-card">
+          <h2>RAVI Code — Ready</h2>
+          <p>Powered by your local <strong>Ollama + Qwen</strong> model. Ask RAVI to inspect files, edit code, and run tests directly in your workspace.</p>
+        </div>
+      </section>
+
+      <footer class="composer">
+        <textarea id="promptInput" rows="2" placeholder="Ask RAVI to read, edit, or test code... (Ctrl+Enter to send)"></textarea>
+        <button id="sendBtn" class="primary-btn">Run</button>
+      </footer>
+    </main>
+
+    <aside class="inspector">
+      <section class="panel-card inspector-file">
+        <div class="card-header">
+          <span id="previewTitle">File Preview</span>
+        </div>
+        <pre id="filePreview" class="code-box">Click a file on the left to inspect it.</pre>
+      </section>
+
+      <section class="panel-card inspector-shell">
+        <div class="card-header">
+          <span>RAVI Shell</span>
+        </div>
+        <div class="shell-bar">
+          <input id="cmdInput" type="text" value="pytest -v" placeholder="Command to run..." />
+          <button id="runCmdBtn" class="secondary-btn">Exec</button>
+        </div>
+        <pre id="cmdOutput" class="code-box shell-out">Ready.</pre>
+      </section>
+    </aside>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

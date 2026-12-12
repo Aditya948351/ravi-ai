@@ -13,6 +13,9 @@ authors = [{ name = "Aditya948351" }]
 dependencies = []
 
 [project.optional-dependencies]
+desktop = [
+    "pywebview>=5.0",
+]
 local = [
     "huggingface-hub>=0.24.0",
     "llama-cpp-python>=0.3.0",
@@ -24,9 +27,13 @@ dev = [
 
 [project.scripts]
 ravi = "ravi.cli:main"
+ravi-desktop = "ravi.desktop.app:launch_desktop"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+ravi = ["desktop/ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

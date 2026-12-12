@@ -7,12 +7,12 @@ import sys
 from pathlib import Path
 
 from ravi import __version__
-from ravi.code.tools import list_project_files
 from ravi.config import PRESET_MODELS, RaviConfig, load_config, save_config
 from ravi.connectors.registry import list_connectors, set_connector
 from ravi.core.engine import LocalEngine, runtime_capabilities
+from ravi.core.ollama import OllamaClient, run_coding_agent
 
-SUBCOMMANDS = {"status", "model", "connect"}
+SUBCOMMANDS = {"status", "model", "connect", "app"}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -25,6 +25,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
 
     subparsers.add_parser("status", help="Show local runtime, model, and connector status")
+    subparsers.add_parser("app", help="Launch the RAVI Desktop App (HTML/CSS/JS + pywebview)")
 
     model_parser = subparsers.add_parser("model", help="Manage offline Hugging Face GGUF models")
     model_sub = model_parser.add_subparsers(dest="model_action", required=True)
@@ -119,17 +120,44 @@ def _cmd_prompt(prompt_words: list[str], config: RaviConfig) -> int:
         _build_parser().print_help()
         return 0
 
-    files = list_project_files(Path.cwd(), max_files=40)
-    context = "Workspace files:\n" + "\n".join(f"- {f}" for f in files)
-    engine = LocalEngine(config)
+    ollama = OllamaClient(base_url=config.ollama_url)
+    ollama_status = ollama.status()
+    if ollama_status.running:
+        def _log(kind: str, msg: str) -> None:
+            print(f"[{kind}] {msg}")
 
+        reply = run_coding_agent(
+            client=ollama,
+            model=config.ollama_model,
+            workspace=Path.cwd(),
+            prompt=prompt,
+            on_event=_log,
+        )
+        print(f"\n{reply}")
+        return 0
+
+    engine = LocalEngine(config)
     try:
-        reply = engine.generate(prompt=prompt, context=context)
+        reply = engine.generate(prompt=prompt)
     except (RuntimeError, FileNotFoundError) as exc:
-        print(f"[RAVI Offline Setup Required] {exc}")
+        print(
+            "[RAVI Offline Setup Required]\n"
+            f"1. Start Ollama with Qwen: ollama run {config.ollama_model}\n"
+            f"   (or install local llama.cpp: {exc})"
+        )
         return 1
 
     print(reply)
+    return 0
+
+
+def _cmd_app(config: RaviConfig) -> int:
+    try:
+        from ravi.desktop.app import launch_desktop
+    except ImportError as exc:
+        print(f'Desktop dependencies missing ({exc}). Run: pip install -e ".[desktop]"')
+        return 1
+    launch_desktop(workspace=Path.cwd(), config=config)
     return 0
 
 
@@ -147,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
         parsed = parser.parse_args(args_list)
         if parsed.command == "status":
             return _cmd_status(config)
+        if parsed.command == "app":
+            return _cmd_app(config)
         if parsed.command == "model":
             return _cmd_model(parsed, config)
         if parsed.command == "connect":
