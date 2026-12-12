@@ -126,3 +126,14 @@ def test_desktop_api_editor_and_mcp_crud(tmp_path: Path, monkeypatch) -> None:
     assert api.toggle_mcp_server("github", False)["ok"] is True
     assert api.remove_mcp_server("github")["ok"] is True
     assert api.get_state()["mcp_servers"] == []
+
+
+def test_desktop_api_live_status_and_chat_history(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("ravi.desktop.app.check_internet_online", lambda: False)
+    api = DesktopAPI(workspace=tmp_path, config=RaviConfig())
+    live = api.get_live_status()
+    assert live["internet_online"] is False
+    assert "ollama" in live
+
+    out = execute_coding_tool(tmp_path, "github_list_repos", {})
+    assert isinstance(out, str)

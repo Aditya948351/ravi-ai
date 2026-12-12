@@ -1,6 +1,12 @@
 const els = {
+  workbench: document.querySelector(".workbench"),
+  terminalPane: document.querySelector(".terminal-pane"),
+  toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
+  toggleTerminalBtn: document.getElementById("toggleTerminalBtn"),
+  toggleAiBtn: document.getElementById("toggleAiBtn"),
   workspacePath: document.getElementById("workspacePath"),
   browseBtn: document.getElementById("browseBtn"),
+  netStatus: document.getElementById("netStatus"),
   ollamaStatus: document.getElementById("ollamaStatus"),
   modelSelect: document.getElementById("modelSelect"),
   refreshBtn: document.getElementById("refreshBtn"),
@@ -208,19 +214,82 @@ function renderConnectors(connectors, mcpServers) {
   }
 }
 
+function buildTree(paths) {
+  const root = { dirs: {}, files: [] };
+  for (const rel of paths) {
+    const parts = rel.split("/");
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const d = parts[i];
+      if (!node.dirs[d]) node.dirs[d] = { dirs: {}, files: [] };
+      node = node.dirs[d];
+    }
+    node.files.push({ name: parts[parts.length - 1], path: rel });
+  }
+  return root;
+}
+
+function renderTreeNode(node, container) {
+  for (const dirName of Object.keys(node.dirs).sort()) {
+    const wrapper = document.createElement("div");
+    const header = document.createElement("div");
+    header.className = "tree-folder";
+    header.textContent = `▾ ${dirName}`;
+    const children = document.createElement("div");
+    children.className = "tree-children";
+    let collapsed = false;
+    header.onclick = () => {
+      collapsed = !collapsed;
+      header.textContent = `${collapsed ? "▸" : "▾"} ${dirName}`;
+      children.style.display = collapsed ? "none" : "block";
+    };
+    renderTreeNode(node.dirs[dirName], children);
+    wrapper.appendChild(header);
+    wrapper.appendChild(children);
+    container.appendChild(wrapper);
+  }
+  for (const f of node.files) {
+    const li = document.createElement("li");
+    li.textContent = f.name;
+    li.title = f.path;
+    if (f.path === activePath) li.classList.add("active");
+    li.onclick = () => openFile(f.path);
+    container.appendChild(li);
+  }
+}
+
+function applyLiveStatus(live) {
+  if (!live) return;
+  if (live.internet_online) {
+    els.netStatus.textContent = "Net: Online";
+    els.netStatus.className = "status-pill online";
+  } else {
+    els.netStatus.textContent = "Net: Offline";
+    els.netStatus.className = "status-pill offline";
+  }
+
+  if (live.ollama && live.ollama.running) {
+    els.ollamaStatus.textContent = "Local AI: Online";
+    els.ollamaStatus.className = "status-pill online";
+  } else {
+    els.ollamaStatus.textContent = "Local AI: Offline";
+    els.ollamaStatus.className = "status-pill offline";
+  }
+}
+
+async function pollLiveStatus() {
+  if (!api()) return;
+  const live = await api().get_live_status();
+  applyLiveStatus(live);
+}
+
 async function refreshState() {
   if (!api()) return;
   const state = await api().get_state();
 
   els.workspacePath.textContent = state.workspace;
   els.fileList.innerHTML = "";
-  for (const rel of state.files) {
-    const li = document.createElement("li");
-    li.textContent = rel;
-    if (rel === activePath) li.classList.add("active");
-    li.onclick = () => openFile(rel);
-    els.fileList.appendChild(li);
-  }
+  renderTreeNode(buildTree(state.files), els.fileList);
 
   if (activePath && openTabs.has(activePath) && !openTabs.get(activePath).dirty) {
     const res = await api().read_raw_file(activePath);
@@ -231,13 +300,7 @@ async function refreshState() {
     }
   }
 
-  if (state.ollama.running) {
-    els.ollamaStatus.textContent = "Ollama Online";
-    els.ollamaStatus.className = "status-pill online";
-  } else {
-    els.ollamaStatus.textContent = "Ollama Offline";
-    els.ollamaStatus.className = "status-pill offline";
-  }
+  applyLiveStatus({ internet_online: state.internet_online, ollama: state.ollama });
 
   const options = new Set([
     "qwen2.5-coder:7b",
@@ -303,15 +366,37 @@ async function runShell() {
     (res.stderr ? `stderr:\n${res.stderr}` : "");
 }
 
-// Activity bar switching
+// Activity bar switching (clicking active tab collapses/expands sidebar)
 for (const btn of document.querySelectorAll(".act-btn")) {
   btn.addEventListener("click", () => {
+    const wasActive = btn.classList.contains("active");
+    const isHidden = els.workbench.classList.contains("hide-sidebar");
+    if (wasActive && !isHidden) {
+      els.workbench.classList.add("hide-sidebar");
+      els.toggleSidebarBtn.classList.remove("active-toggle");
+      return;
+    }
+    els.workbench.classList.remove("hide-sidebar");
+    els.toggleSidebarBtn.classList.add("active-toggle");
     document.querySelectorAll(".act-btn").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".side-view").forEach((v) => v.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById(`view-${btn.dataset.view}`).classList.add("active");
   });
 }
+
+els.toggleSidebarBtn.addEventListener("click", () => {
+  const hidden = els.workbench.classList.toggle("hide-sidebar");
+  els.toggleSidebarBtn.classList.toggle("active-toggle", !hidden);
+});
+els.toggleTerminalBtn.addEventListener("click", () => {
+  const hidden = els.terminalPane.classList.toggle("hidden");
+  els.toggleTerminalBtn.classList.toggle("active-toggle", !hidden);
+});
+els.toggleAiBtn.addEventListener("click", () => {
+  const hidden = els.workbench.classList.toggle("hide-ai");
+  els.toggleAiBtn.classList.toggle("active-toggle", !hidden);
+});
 
 els.codeEditor.addEventListener("input", () => {
   if (activePath && openTabs.has(activePath)) {
@@ -402,4 +487,9 @@ for (const chip of document.querySelectorAll(".chip")) {
   });
 }
 
-window.addEventListener("pywebviewready", refreshState);
+window.addEventListener("online", pollLiveStatus);
+window.addEventListener("offline", pollLiveStatus);
+window.addEventListener("pywebviewready", () => {
+  refreshState();
+  setInterval(pollLiveStatus, 5000);
+});

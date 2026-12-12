@@ -92,6 +92,11 @@ html, body {
   color: var(--accent);
 }
 
+.tb-btn.active-toggle {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: var(--accent);
+}
+
 .tb-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -124,6 +129,49 @@ select, input, textarea {
   display: grid;
   grid-template-columns: 44px 250px 1fr 370px;
   overflow: hidden;
+}
+
+.workbench.hide-sidebar {
+  grid-template-columns: 44px 0px 1fr 370px;
+}
+
+.workbench.hide-ai {
+  grid-template-columns: 44px 250px 1fr 0px;
+}
+
+.workbench.hide-sidebar.hide-ai {
+  grid-template-columns: 44px 0px 1fr 0px;
+}
+
+.workbench.hide-sidebar .sidebar,
+.workbench.hide-ai .ai-pane {
+  display: none;
+}
+
+.terminal-pane.hidden {
+  display: none;
+}
+
+.tree-folder {
+  padding: 3px 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tree-folder:hover {
+  color: var(--accent);
+}
+
+.tree-children {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  margin-left: 6px;
 }
 
 .activity-bar {

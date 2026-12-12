@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import time
 import urllib.error
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ravi.code.tools import list_project_files, read_file_snippet, search_text
+from ravi.connectors.registry import list_github_repos
 from ravi.shell.runner import run_shell_command
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
@@ -115,6 +117,17 @@ OLLAMA_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "github_list_repos",
+            "description": "List the authenticated user's GitHub repositories (requires GitHub connector).",
+            "parameters": {
+                "type": "object",
+                "properties": {"limit": {"type": "integer"}},
+            },
+        },
+    },
 ]
 
 TOOL_FENCE_RE = re.compile(r"```(?:tool|json)?\s*(\{.*\})\s*```", re.DOTALL)
@@ -128,6 +141,17 @@ class OllamaStatus:
     url: str
     models: list[str]
     error: str = ""
+
+
+def check_internet_online(timeout: float = 1.5) -> bool:
+    """Return True if internet connectivity is reachable, False when offline."""
+    for host in ("1.1.1.1", "8.8.8.8"):
+        try:
+            with socket.create_connection((host, 443), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 class OllamaClient:
@@ -325,6 +349,10 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
             parts.append(f"stderr:\n{err[:3000]}")
         return "\n".join(parts)
 
+    if tool_name == "github_list_repos":
+        limit = int(args.get("limit", 20))
+        return list_github_repos(limit=limit)
+
     return f"Error: unknown tool '{tool_name}'"
 
 
@@ -382,12 +410,17 @@ def run_coding_agent(
     prompt: str,
     max_steps: int = 12,
     on_event: Callable[[str, str], None] | None = None,
+    history: list[dict[str, Any]] | None = None,
 ) -> str:
     """Run an iterative Qwen + Ollama coding loop with local file & test tools."""
     files_preview = list_project_files(workspace, max_files=60)
     workspace_summary = "\n".join(f"- {f}" for f in files_preview) or "(empty)"
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": CODING_SYSTEM_PROMPT},
+    ]
+    if history:
+        messages.extend(history[-8:])
+    messages.append(
         {
             "role": "user",
             "content": (
@@ -395,8 +428,8 @@ def run_coding_agent(
                 f"Files:\n{workspace_summary}\n\n"
                 f"Task: {prompt}"
             ),
-        },
-    ]
+        }
+    )
 
     for step in range(1, max_steps + 1):
         if on_event:

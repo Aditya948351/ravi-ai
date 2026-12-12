@@ -28,7 +28,12 @@ from ravi.connectors.registry import (
 from ravi.connectors.registry import (
     toggle_mcp_server as reg_toggle_mcp,
 )
-from ravi.core.ollama import OllamaClient, ensure_ollama_running, run_coding_agent
+from ravi.core.ollama import (
+    OllamaClient,
+    check_internet_online,
+    ensure_ollama_running,
+    run_coding_agent,
+)
 from ravi.shell.runner import run_shell_command
 
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -42,6 +47,7 @@ class DesktopAPI:
         self.config = config
         self.ollama = OllamaClient(base_url=config.ollama_url)
         self._window: Any = None
+        self.chat_history: list[dict[str, str]] = []
 
     def attach_window(self, window: Any) -> None:
         """Bind the active pywebview window for native dialogs."""
@@ -53,19 +59,28 @@ class DesktopAPI:
             return None
         return target
 
-    def get_state(self) -> dict[str, Any]:
-        """Return workspace files, Ollama status, connectors, and MCP servers."""
+    def get_live_status(self) -> dict[str, Any]:
+        """Fast live check for internet connectivity and local Ollama engine."""
         status = self.ollama.status()
         return {
-            "workspace": str(self.workspace),
-            "files": list_project_files(self.workspace, max_files=250),
-            "selected_model": self.config.ollama_model,
+            "internet_online": check_internet_online(),
             "ollama": {
                 "running": status.running,
                 "url": status.url,
                 "models": status.models,
                 "error": status.error,
             },
+        }
+
+    def get_state(self) -> dict[str, Any]:
+        """Return workspace files, live status, connectors, and MCP servers."""
+        live = self.get_live_status()
+        return {
+            "workspace": str(self.workspace),
+            "files": list_project_files(self.workspace, max_files=250),
+            "selected_model": self.config.ollama_model,
+            "internet_online": live["internet_online"],
+            "ollama": live["ollama"],
             "connectors": [
                 {
                     "name": c.name,
@@ -97,6 +112,7 @@ class DesktopAPI:
             picked = self._window.create_file_dialog(dialog_type)
             if picked:
                 self.workspace = Path(picked[0]).resolve()
+                self.chat_history.clear()
         return {"workspace": str(self.workspace)}
 
     def read_file(self, rel_path: str) -> dict[str, str]:
@@ -233,7 +249,10 @@ class DesktopAPI:
             workspace=self.workspace,
             prompt=prompt,
             on_event=_collect,
+            history=self.chat_history,
         )
+        self.chat_history.append({"role": "user", "content": prompt})
+        self.chat_history.append({"role": "assistant", "content": reply})
         return {"events": events, "reply": reply}
 
 

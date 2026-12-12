@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import urllib.error
+import urllib.request
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ravi.config import RaviConfig
+from ravi.config import DEFAULT_CONFIG_DIR, RaviConfig
 
 SUPPORTED_CONNECTORS: dict[str, str] = {
     "github": "GitHub repositories, commits, push, and Actions",
@@ -26,6 +28,7 @@ CONNECTOR_BINARIES: dict[str, tuple[str, ...]] = {
 
 HF_TOKEN_PATH = Path.home() / ".cache" / "huggingface" / "token"
 FIREBASE_CONFIG_PATH = Path.home() / ".config" / "configstore" / "firebase-tools.json"
+RAVI_TOKENS_PATH = DEFAULT_CONFIG_DIR / "tokens.json"
 
 
 @dataclass(frozen=True)
@@ -47,21 +50,93 @@ def _check_cli_available(name: str) -> bool:
     return any(shutil.which(cmd) is not None for cmd in candidates)
 
 
-def _check_github_auth(config: RaviConfig) -> tuple[bool, str]:
+def _read_saved_token(name: str) -> str:
+    if not RAVI_TOKENS_PATH.is_file():
+        return ""
+    try:
+        data = json.loads(RAVI_TOKENS_PATH.read_text(encoding="utf-8"))
+        return str(data.get(name, "")).strip()
+    except (OSError, json.JSONDecodeError):
+        return ""
+
+
+def _write_saved_token(name: str, token: str) -> None:
+    RAVI_TOKENS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, str] = {}
+    if RAVI_TOKENS_PATH.is_file():
+        try:
+            data = json.loads(RAVI_TOKENS_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+    if token:
+        data[name] = token
+    else:
+        data.pop(name, None)
+    RAVI_TOKENS_PATH.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def get_github_token() -> str:
+    """Return a GitHub token from saved RAVI tokens or `gh auth token`."""
+    saved = _read_saved_token("github")
+    if saved:
+        return saved
     if shutil.which("gh"):
         res = subprocess.run(
-            ["gh", "auth", "status"],
+            ["gh", "auth", "token"],
             check=False,
             capture_output=True,
             text=True,
             timeout=5,
         )
-        if res.returncode == 0:
-            combined = (res.stdout + "\n" + res.stderr).strip()
-            for line in combined.splitlines():
-                if "Logged in to" in line or "account" in line.lower():
-                    return True, line.strip()
-            return True, "GitHub CLI authenticated"
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    return ""
+
+
+def list_github_repos(limit: int = 20) -> str:
+    """List repositories for the authenticated GitHub user."""
+    token = get_github_token()
+    if not token:
+        return "GitHub is not connected. Click Authorize on GitHub in MCP & Connectors."
+    req = urllib.request.Request(
+        f"https://api.github.com/user/repos?sort=updated&per_page={limit}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "ravi-ai",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            repos = json.loads(resp.read().decode("utf-8"))
+        if not repos:
+            return "No repositories found."
+        return "\n".join(
+            f"- {r.get('full_name')} ({'private' if r.get('private') else 'public'}) — {r.get('html_url')}"
+            for r in repos
+        )
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        return f"GitHub API error: {exc}"
+
+
+def _check_github_auth(config: RaviConfig) -> tuple[bool, str]:
+    token = get_github_token()
+    if token:
+        req = urllib.request.Request(
+            "https://api.github.com/user",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "ravi-ai",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                user = json.loads(resp.read().decode("utf-8"))
+                login = user.get("login", "authenticated")
+                return True, f"Signed in as @{login}"
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            return True, "GitHub token saved (offline)"
     if config.connectors.get("github_token"):
         return True, "Connected via saved token"
     return False, ""
@@ -213,8 +288,9 @@ def save_connector_token(config: RaviConfig, name: str, token: str) -> dict[str,
         return {"ok": True}
 
     if normalized == "github":
+        _write_saved_token("github", clean)
         if shutil.which("gh"):
-            res = subprocess.run(
+            subprocess.run(
                 ["gh", "auth", "login", "--with-token"],
                 input=clean + "\n",
                 check=False,
@@ -222,9 +298,7 @@ def save_connector_token(config: RaviConfig, name: str, token: str) -> dict[str,
                 text=True,
                 timeout=15,
             )
-            if res.returncode == 0:
-                config.connectors["github"] = True
-                return {"ok": True}
+        config.connectors["github"] = True
         config.connectors["github_token"] = True
         return {"ok": True}
 
@@ -237,6 +311,7 @@ def disconnect_connector(config: RaviConfig, name: str) -> dict[str, Any]:
     if normalized == "huggingface" and HF_TOKEN_PATH.is_file():
         HF_TOKEN_PATH.unlink()
     if normalized == "github":
+        _write_saved_token("github", "")
         config.connectors.pop("github_token", None)
         if shutil.which("gh"):
             subprocess.run(["gh", "auth", "logout", "-h", "github.com"], check=False, input="Y\n", text=True, capture_output=True, timeout=10)

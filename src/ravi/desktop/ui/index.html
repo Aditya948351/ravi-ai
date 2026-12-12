@@ -17,7 +17,11 @@
         <button id="browseBtn" class="tb-btn">Open Folder</button>
       </div>
       <div class="titlebar-right">
-        <span id="ollamaStatus" class="status-pill offline">Checking Ollama...</span>
+        <button id="toggleSidebarBtn" class="tb-btn active-toggle" title="Toggle Left Sidebar">Sidebar</button>
+        <button id="toggleTerminalBtn" class="tb-btn active-toggle" title="Toggle Terminal">Terminal</button>
+        <button id="toggleAiBtn" class="tb-btn active-toggle" title="Toggle AI Assistant">AI</button>
+        <span id="netStatus" class="status-pill offline">Net: ...</span>
+        <span id="ollamaStatus" class="status-pill offline">Local AI: ...</span>
         <select id="modelSelect" title="Active Qwen Model"></select>
         <button id="refreshBtn" class="tb-btn" title="Refresh">↻</button>
       </div>
