@@ -6,7 +6,12 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from ravi.code.tools import IGNORED_DIRS, list_project_files, read_file_snippet, search_text
+from ravi.code.tools import (
+    list_project_dirs,
+    list_project_files,
+    read_file_snippet,
+    search_text,
+)
 from ravi.config import RaviConfig, load_config, save_config
 from ravi.connectors.registry import (
     add_mcp_server as reg_add_mcp,
@@ -79,16 +84,10 @@ class DesktopAPI:
         self.config.recent_workspaces = [resolved, *recent][:8]
         save_config(self.config)
 
-    def _list_folders(self) -> list[str]:
-        folders: list[str] = []
-        for path in sorted(self.workspace.rglob("*")):
-            if any(part in IGNORED_DIRS for part in path.parts):
-                continue
-            if path.is_dir():
-                folders.append(path.relative_to(self.workspace).as_posix())
-                if len(folders) >= 100:
-                    break
-        return folders
+    def _active_model(self) -> str:
+        return self.config.workspace_models.get(
+            str(self.workspace), self.config.ollama_model
+        )
 
     def get_state(self) -> dict[str, Any]:
         """Return workspace files, folders, recent projects, live status, and MCPs."""
@@ -97,8 +96,8 @@ class DesktopAPI:
             "workspace": str(self.workspace),
             "recent_workspaces": self.config.recent_workspaces,
             "files": list_project_files(self.workspace, max_files=250),
-            "folders": self._list_folders(),
-            "selected_model": self.config.ollama_model,
+            "folders": list_project_dirs(self.workspace, max_dirs=100),
+            "selected_model": self._active_model(),
             "internet_online": live["internet_online"],
             "ollama": live["ollama"],
             "connectors": [
@@ -116,10 +115,11 @@ class DesktopAPI:
         }
 
     def set_model(self, model_name: str) -> dict[str, str]:
-        """Persist the selected Ollama Qwen model."""
-        self.config.ollama_model = model_name.strip()
+        """Persist the selected Ollama Qwen model for the active workspace."""
+        clean = model_name.strip()
+        self.config.workspace_models[str(self.workspace)] = clean
         save_config(self.config)
-        return {"selected_model": self.config.ollama_model}
+        return {"selected_model": clean}
 
     def choose_workspace(self) -> dict[str, str]:
         """Open a native folder picker dialog to switch workspace."""
@@ -262,9 +262,9 @@ class DesktopAPI:
 
     def run_prompt(self, prompt: str, model: str | None = None) -> dict[str, Any]:
         """Run the Qwen + Ollama coding loop and return events + reply."""
-        chosen_model = (model or self.config.ollama_model).strip()
-        if chosen_model != self.config.ollama_model:
-            self.config.ollama_model = chosen_model
+        chosen_model = (model or self._active_model()).strip()
+        if chosen_model != self._active_model():
+            self.config.workspace_models[str(self.workspace)] = chosen_model
             save_config(self.config)
 
         status = self.ollama.status()

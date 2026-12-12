@@ -154,3 +154,10 @@ def test_desktop_api_create_folder_and_recent_workspaces(tmp_path: Path, monkeyp
     switched = api.switch_workspace(str(proj_b))
     assert switched["ok"] is True
     assert str(proj_b.resolve()) in api.get_state()["recent_workspaces"]
+
+    api.set_model("qwen2.5-coder:3b")
+    assert api.get_state()["selected_model"] == "qwen2.5-coder:3b"
+    api.switch_workspace(str(proj_a))
+    assert api.get_state()["selected_model"] == "qwen2.5-coder:7b"
+    api.switch_workspace(str(proj_b))
+    assert api.get_state()["selected_model"] == "qwen2.5-coder:3b"

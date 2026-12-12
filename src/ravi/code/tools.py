@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 IGNORED_DIRS = {
@@ -19,17 +20,33 @@ IGNORED_DIRS = {
 
 
 def list_project_files(root: Path, max_files: int = 200) -> list[str]:
-    """Return sorted relative file paths under root, skipping ignored directories."""
+    """Return sorted relative file paths under root, pruning ignored directories early."""
     files: list[str] = []
     root = root.resolve()
-    for path in sorted(root.rglob("*")):
-        if any(part in IGNORED_DIRS for part in path.parts):
-            continue
-        if path.is_file():
-            files.append(path.relative_to(root).as_posix())
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        rel_dir = Path(dirpath).relative_to(root)
+        for fname in sorted(filenames):
+            rel = (rel_dir / fname).as_posix() if rel_dir != Path(".") else fname
+            files.append(rel)
             if len(files) >= max_files:
-                break
+                return files
     return files
+
+
+def list_project_dirs(root: Path, max_dirs: int = 100) -> list[str]:
+    """Return sorted relative directory paths under root, pruning ignored directories."""
+    folders: list[str] = []
+    root = root.resolve()
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        rel_dir = Path(dirpath).relative_to(root)
+        for dname in dirnames:
+            rel = (rel_dir / dname).as_posix() if rel_dir != Path(".") else dname
+            folders.append(rel)
+            if len(folders) >= max_dirs:
+                return folders
+    return folders
 
 
 def read_file_snippet(path: Path, start_line: int = 1, end_line: int = 120) -> str:

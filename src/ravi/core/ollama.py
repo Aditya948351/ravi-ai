@@ -198,7 +198,8 @@ class OllamaClient:
             "model": model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": 0.1},
+            "keep_alive": "15m",
+            "options": {"temperature": 0.1, "num_ctx": 4096, "num_predict": 1024},
         }
         if tools:
             payload["tools"] = tools
@@ -413,13 +414,13 @@ def run_coding_agent(
     history: list[dict[str, Any]] | None = None,
 ) -> str:
     """Run an iterative Qwen + Ollama coding loop with local file & test tools."""
-    files_preview = list_project_files(workspace, max_files=60)
+    files_preview = list_project_files(workspace, max_files=40)
     workspace_summary = "\n".join(f"- {f}" for f in files_preview) or "(empty)"
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": CODING_SYSTEM_PROMPT},
     ]
     if history:
-        messages.extend(history[-8:])
+        messages.extend(history[-4:])
     messages.append(
         {
             "role": "user",

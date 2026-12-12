@@ -31,6 +31,8 @@ const els = {
   runCmdBtn: document.getElementById("runCmdBtn"),
   cmdOutput: document.getElementById("cmdOutput"),
   chatFeed: document.getElementById("chatFeed"),
+  aiProgress: document.getElementById("aiProgress"),
+  aiProgressText: document.getElementById("aiProgressText"),
   promptInput: document.getElementById("promptInput"),
   sendBtn: document.getElementById("sendBtn"),
   statusLeft: document.getElementById("statusLeft"),
@@ -356,20 +358,28 @@ async function sendPrompt() {
   els.promptInput.value = "";
   els.sendBtn.disabled = true;
   appendMessage("user", prompt);
-  const pendingMsg = appendMessage("event", `Running ${els.modelSelect.value}...`);
+
+  const startedAt = Date.now();
+  const modelName = els.modelSelect.value;
+  els.aiProgress.classList.remove("hidden");
+  els.aiProgressText.textContent = `Running ${modelName} (0.0s)...`;
+  const timerId = setInterval(() => {
+    const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
+    els.aiProgressText.textContent = `Running ${modelName} (${secs}s)...`;
+  }, 200);
 
   try {
-    const res = await api().run_prompt(prompt, els.modelSelect.value);
-    pendingMsg.remove();
+    const res = await api().run_prompt(prompt, modelName);
     for (const ev of res.events || []) {
       appendMessage("event", `[${ev.kind}] ${ev.message}`);
     }
     appendMessage("assistant", res.reply);
     await refreshState();
   } catch (err) {
-    pendingMsg.remove();
     appendMessage("assistant", `Error: ${err}`);
   } finally {
+    clearInterval(timerId);
+    els.aiProgress.classList.add("hidden");
     els.sendBtn.disabled = false;
   }
 }

@@ -46,6 +46,7 @@ class RaviConfig:
     n_ctx: int = 8192
     last_workspace: str = ""
     recent_workspaces: list[str] = field(default_factory=list)
+    workspace_models: dict[str, str] = field(default_factory=dict)
     connectors: dict[str, bool] = field(default_factory=default_connectors)
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
 
@@ -65,6 +66,9 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
     recent = raw.get("recent_workspaces", [])
     if not isinstance(recent, list):
         recent = []
+    ws_models = raw.get("workspace_models", {})
+    if not isinstance(ws_models, dict):
+        ws_models = {}
     return RaviConfig(
         ollama_url=raw.get("ollama_url", RaviConfig.ollama_url),
         ollama_model=raw.get("ollama_model", RaviConfig.ollama_model),
@@ -75,6 +79,7 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
         n_ctx=int(raw.get("n_ctx", 8192)),
         last_workspace=str(raw.get("last_workspace", "")),
         recent_workspaces=[str(p) for p in recent],
+        workspace_models={str(k): str(v) for k, v in ws_models.items()},
         connectors=connectors,
         mcp_servers=mcp_servers,
     )
