@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ravi.code.tools import list_project_files, read_file_snippet, search_text
-from ravi.connectors.registry import list_github_repos
+from ravi.connectors.registry import list_firebase_projects, list_github_repos
 from ravi.shell.runner import run_shell_command
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
@@ -126,6 +126,14 @@ OLLAMA_TOOLS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {"limit": {"type": "integer"}},
             },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "firebase_list_projects",
+            "description": "List Firebase projects for the signed-in account (requires Firebase MCP connector).",
+            "parameters": {"type": "object", "properties": {}},
         },
     },
 ]
@@ -353,6 +361,9 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
     if tool_name == "github_list_repos":
         limit = int(args.get("limit", 20))
         return list_github_repos(limit=limit)
+
+    if tool_name == "firebase_list_projects":
+        return list_firebase_projects()
 
     return f"Error: unknown tool '{tool_name}'"
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import urllib.error
@@ -76,7 +77,7 @@ def _write_saved_token(name: str, token: str) -> None:
 
 
 def get_github_token() -> str:
-    """Return a GitHub token from saved RAVI tokens or `gh auth token`."""
+    """Return a GitHub token from saved RAVI tokens, `gh`, or Git Credential Manager."""
     saved = _read_saved_token("github")
     if saved:
         return saved
@@ -90,6 +91,26 @@ def get_github_token() -> str:
         )
         if res.returncode == 0 and res.stdout.strip():
             return res.stdout.strip()
+    if shutil.which("git"):
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+        try:
+            res = subprocess.run(
+                ["git", "credential", "fill"],
+                input="protocol=https\nhost=github.com\n\n",
+                env=env,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    if line.startswith("password="):
+                        pw = line.split("=", 1)[1].strip()
+                        if pw:
+                            return pw
+        except (subprocess.TimeoutExpired, OSError):
+            pass
     return ""
 
 
@@ -137,9 +158,31 @@ def _check_github_auth(config: RaviConfig) -> tuple[bool, str]:
                 return True, f"Signed in as @{login}"
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
             return True, "GitHub token saved (offline)"
-    if config.connectors.get("github_token"):
-        return True, "Connected via saved token"
     return False, ""
+
+
+def list_firebase_projects() -> str:
+    """List Firebase projects using the local Firebase CLI if available."""
+    cmd = None
+    if shutil.which("firebase"):
+        cmd = ["firebase", "projects:list", "--json"]
+    elif shutil.which("npx"):
+        cmd = ["npx", "-y", "firebase-tools", "projects:list", "--json"]
+    if cmd is None:
+        return "Firebase CLI not installed. Install Node.js / firebase-tools first."
+    res = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=20)
+    if res.returncode != 0:
+        return f"Firebase CLI error: {(res.stderr or res.stdout).strip()[:500]}"
+    try:
+        data = json.loads(res.stdout)
+        results = data.get("result", []) if isinstance(data, dict) else []
+        if not results:
+            return "No Firebase projects found."
+        return "\n".join(
+            f"- {p.get('projectId')} ({p.get('displayName', '')})" for p in results
+        )
+    except json.JSONDecodeError:
+        return res.stdout.strip()[:1000]
 
 
 def _check_firebase_auth() -> tuple[bool, str]:
