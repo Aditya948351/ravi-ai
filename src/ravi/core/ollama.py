@@ -98,9 +98,12 @@ class OllamaClient:
         return data.get("message", {}).get("content", "").strip()
 
 
+PACKAGE_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
 def find_local_ollama_exe(project_root: Path | None = None) -> Path | None:
     """Locate project-local portable ollama.exe or fallback to PATH."""
-    roots = [project_root, Path.cwd()]
+    roots = [project_root, Path.cwd(), PACKAGE_REPO_ROOT]
     for root in roots:
         if root is None:
             continue
@@ -123,8 +126,8 @@ def ensure_ollama_running(
         return False
 
     env = os.environ.copy()
-    resolved_root = (project_root or exe.parent.parent.parent).resolve()
-    models_dir = resolved_root / "models"
+    runtime_root = exe.parent.parent.parent
+    models_dir = (runtime_root / "models").resolve()
     if models_dir.is_dir() or project_root is not None:
         models_dir.mkdir(parents=True, exist_ok=True)
         env["OLLAMA_MODELS"] = str(models_dir)
