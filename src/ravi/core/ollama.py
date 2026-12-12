@@ -123,10 +123,11 @@ def ensure_ollama_running(
         return False
 
     env = os.environ.copy()
-    if project_root is not None:
-        models_dir = project_root / "models"
+    resolved_root = (project_root or exe.parent.parent.parent).resolve()
+    models_dir = resolved_root / "models"
+    if models_dir.is_dir() or project_root is not None:
         models_dir.mkdir(parents=True, exist_ok=True)
-        env.setdefault("OLLAMA_MODELS", str(models_dir))
+        env["OLLAMA_MODELS"] = str(models_dir)
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
