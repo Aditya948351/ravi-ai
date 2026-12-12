@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 
 from ravi.config import PRESET_MODELS, RaviConfig, load_config, save_config
-from ravi.connectors.registry import list_connectors, set_connector
+from ravi.connectors.registry import (
+    disconnect_connector,
+    list_connectors,
+    save_connector_token,
+    set_connector,
+)
 
 
 def test_load_config_defaults_when_missing(tmp_path: Path) -> None:
@@ -35,10 +40,21 @@ def test_unknown_connector_raises() -> None:
         set_connector(cfg, "unknown-service", True)
 
 
-def test_list_connectors_reflects_state() -> None:
+def test_list_connectors_reflects_real_auth_state(tmp_path: Path, monkeypatch) -> None:
+    hf_token = tmp_path / "hf_token"
+    fb_cfg = tmp_path / "firebase.json"
+    monkeypatch.setattr("ravi.connectors.registry.HF_TOKEN_PATH", hf_token)
+    monkeypatch.setattr("ravi.connectors.registry.FIREBASE_CONFIG_PATH", fb_cfg)
+    monkeypatch.setattr("ravi.connectors.registry.shutil.which", lambda cmd: None)
+
     cfg = RaviConfig()
-    set_connector(cfg, "firebase-mcp", True)
-    states = {c.name: c.enabled for c in list_connectors(cfg)}
-    assert states["firebase-mcp"] is True
-    assert states["huggingface"] is True
+    states = {c.name: c.authenticated for c in list_connectors(cfg)}
+    assert states["huggingface"] is False
+    assert states["firebase-mcp"] is False
     assert states["github"] is False
+
+    assert save_connector_token(cfg, "huggingface", "hf_test_123")["ok"] is True
+    assert {c.name: c.authenticated for c in list_connectors(cfg)}["huggingface"] is True
+
+    disconnect_connector(cfg, "huggingface")
+    assert {c.name: c.authenticated for c in list_connectors(cfg)}["huggingface"] is False

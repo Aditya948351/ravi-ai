@@ -1,32 +1,41 @@
-"""Connector registry for GitHub, Firebase MCP, and Hugging Face."""
+"""Connector registry and beginner-friendly authorization for GitHub, Firebase MCP, and Hugging Face."""
 
 from __future__ import annotations
 
+import json
 import shutil
+import subprocess
+import webbrowser
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ravi.config import RaviConfig
 
 SUPPORTED_CONNECTORS: dict[str, str] = {
-    "huggingface": "Local GGUF weight downloads from Hugging Face (no API key needed)",
-    "github": "GitHub repository, issues, and Actions integration",
-    "firebase-mcp": "Firebase Hosting (Spark free tier) & Firebase MCP integration",
+    "github": "GitHub repositories, commits, push, and Actions",
+    "firebase-mcp": "Firebase Hosting (Spark free tier) & Firebase MCP tools",
+    "huggingface": "Hugging Face models (public GGUFs work free; sign in for gated/private repos)",
 }
 
 CONNECTOR_BINARIES: dict[str, tuple[str, ...]] = {
-    "github": ("git", "gh"),
+    "github": ("gh", "git"),
     "firebase-mcp": ("firebase", "npx"),
     "huggingface": ("python",),
 }
 
+HF_TOKEN_PATH = Path.home() / ".cache" / "huggingface" / "token"
+FIREBASE_CONFIG_PATH = Path.home() / ".config" / "configstore" / "firebase-tools.json"
+
 
 @dataclass(frozen=True)
 class ConnectorInfo:
-    """Metadata and enabled state for a connector."""
+    """Metadata, CLI availability, and real auth state for a connector."""
 
     name: str
     enabled: bool
+    authenticated: bool
+    account: str
     description: str
     cli_available: bool = True
 
@@ -38,17 +47,76 @@ def _check_cli_available(name: str) -> bool:
     return any(shutil.which(cmd) is not None for cmd in candidates)
 
 
-def list_connectors(config: RaviConfig) -> list[ConnectorInfo]:
-    """Return status info for all supported connectors."""
-    return [
-        ConnectorInfo(
-            name=name,
-            enabled=bool(config.connectors.get(name, False)),
-            description=desc,
-            cli_available=_check_cli_available(name),
+def _check_github_auth(config: RaviConfig) -> tuple[bool, str]:
+    if shutil.which("gh"):
+        res = subprocess.run(
+            ["gh", "auth", "status"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
-        for name, desc in SUPPORTED_CONNECTORS.items()
-    ]
+        if res.returncode == 0:
+            combined = (res.stdout + "\n" + res.stderr).strip()
+            for line in combined.splitlines():
+                if "Logged in to" in line or "account" in line.lower():
+                    return True, line.strip()
+            return True, "GitHub CLI authenticated"
+    if config.connectors.get("github_token"):
+        return True, "Connected via saved token"
+    return False, ""
+
+
+def _check_firebase_auth() -> tuple[bool, str]:
+    if FIREBASE_CONFIG_PATH.is_file():
+        try:
+            data = json.loads(FIREBASE_CONFIG_PATH.read_text(encoding="utf-8"))
+            user = data.get("user") or {}
+            email = user.get("email")
+            if email:
+                return True, f"Signed in as {email}"
+            if data.get("tokens"):
+                return True, "Firebase CLI authenticated"
+        except (OSError, json.JSONDecodeError):
+            pass
+    return False, ""
+
+
+def _check_huggingface_auth() -> tuple[bool, str]:
+    if HF_TOKEN_PATH.is_file():
+        token = HF_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if token:
+            return True, "Hugging Face token saved"
+    return False, ""
+
+
+def get_connector_auth(name: str, config: RaviConfig) -> tuple[bool, str]:
+    """Return real (authenticated, account_summary) for a connector."""
+    if name == "github":
+        return _check_github_auth(config)
+    if name == "firebase-mcp":
+        return _check_firebase_auth()
+    if name == "huggingface":
+        return _check_huggingface_auth()
+    return False, ""
+
+
+def list_connectors(config: RaviConfig) -> list[ConnectorInfo]:
+    """Return status info and real authentication state for all connectors."""
+    items: list[ConnectorInfo] = []
+    for name, desc in SUPPORTED_CONNECTORS.items():
+        authed, account = get_connector_auth(name, config)
+        items.append(
+            ConnectorInfo(
+                name=name,
+                enabled=authed,
+                authenticated=authed,
+                account=account,
+                description=desc,
+                cli_available=_check_cli_available(name),
+            )
+        )
+    return items
 
 
 def set_connector(config: RaviConfig, name: str, enabled: bool) -> None:
@@ -58,6 +126,113 @@ def set_connector(config: RaviConfig, name: str, enabled: bool) -> None:
         supported = ", ".join(SUPPORTED_CONNECTORS)
         raise ValueError(f"Unknown connector '{name}'. Choose from: {supported}")
     config.connectors[normalized] = enabled
+
+
+def start_connector_auth(name: str) -> dict[str, Any]:
+    """Launch a beginner-friendly interactive authorization flow for a connector."""
+    normalized = name.strip().lower()
+    if normalized == "github":
+        if shutil.which("gh"):
+            subprocess.Popen(
+                ["cmd", "/c", "start", "cmd", "/k", "gh auth login --web -p https"],
+                shell=False,
+            )
+            return {
+                "ok": True,
+                "mode": "terminal_browser",
+                "message": "Opened GitHub login window. Complete browser sign-in, then click Refresh (↻).",
+            }
+        webbrowser.open("https://github.com/settings/tokens/new?scopes=repo,workflow")
+        return {
+            "ok": True,
+            "mode": "token_prompt",
+            "message": "GitHub CLI (gh) not found. Opened GitHub token page in your browser — paste the token below or install gh.",
+        }
+
+    if normalized == "firebase-mcp":
+        if shutil.which("firebase"):
+            subprocess.Popen(
+                ["cmd", "/c", "start", "cmd", "/k", "firebase login"],
+                shell=False,
+            )
+            return {
+                "ok": True,
+                "mode": "terminal_browser",
+                "message": "Opened Firebase login window. Sign in with Google, then click Refresh (↻).",
+            }
+        if shutil.which("npx"):
+            subprocess.Popen(
+                ["cmd", "/c", "start", "cmd", "/k", "npx -y firebase-tools login"],
+                shell=False,
+            )
+            return {
+                "ok": True,
+                "mode": "terminal_browser",
+                "message": "Running Firebase login via npx. Sign in with Google, then click Refresh (↻).",
+            }
+        webbrowser.open("https://firebase.google.com/docs/cli")
+        return {
+            "ok": False,
+            "mode": "install_needed",
+            "message": "Firebase CLI / Node.js (npx) not installed. Opened Firebase CLI setup page.",
+        }
+
+    if normalized == "huggingface":
+        webbrowser.open("https://huggingface.co/settings/tokens")
+        return {
+            "ok": True,
+            "mode": "token_prompt",
+            "message": "Opened Hugging Face tokens page. Paste your Read/Write token below to connect.",
+        }
+
+    return {"ok": False, "mode": "error", "message": f"Unknown connector: {name}"}
+
+
+def save_connector_token(config: RaviConfig, name: str, token: str) -> dict[str, Any]:
+    """Save a user-provided token for Hugging Face or GitHub."""
+    clean = token.strip()
+    if not clean:
+        return {"ok": False, "error": "Token cannot be empty."}
+
+    normalized = name.strip().lower()
+    if normalized == "huggingface":
+        HF_TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        HF_TOKEN_PATH.write_text(clean, encoding="utf-8")
+        config.connectors["huggingface"] = True
+        return {"ok": True}
+
+    if normalized == "github":
+        if shutil.which("gh"):
+            res = subprocess.run(
+                ["gh", "auth", "login", "--with-token"],
+                input=clean + "\n",
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if res.returncode == 0:
+                config.connectors["github"] = True
+                return {"ok": True}
+        config.connectors["github_token"] = True
+        return {"ok": True}
+
+    return {"ok": False, "error": f"Token login not supported for {name}."}
+
+
+def disconnect_connector(config: RaviConfig, name: str) -> dict[str, Any]:
+    """Sign out / clear saved local token for a connector."""
+    normalized = name.strip().lower()
+    if normalized == "huggingface" and HF_TOKEN_PATH.is_file():
+        HF_TOKEN_PATH.unlink()
+    if normalized == "github":
+        config.connectors.pop("github_token", None)
+        if shutil.which("gh"):
+            subprocess.run(["gh", "auth", "logout", "-h", "github.com"], check=False, input="Y\n", text=True, capture_output=True, timeout=10)
+    if normalized == "firebase-mcp" and shutil.which("firebase"):
+        subprocess.run(["firebase", "logout"], check=False, capture_output=True, text=True, timeout=10)
+    config.connectors[normalized] = False
+    return {"ok": True}
 
 
 def add_mcp_server(

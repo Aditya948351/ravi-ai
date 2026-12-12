@@ -245,6 +245,13 @@ select, input, textarea {
 .mcp-name { font-weight: 600; font-size: 12px; }
 .mcp-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
 .mcp-meta { font-family: var(--mono); font-size: 10px; color: var(--accent); word-break: break-all; }
+.auth-badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+.auth-badge.ok { background: rgba(34, 197, 94, 0.16); color: var(--ok); }
+.auth-badge.off { background: rgba(239, 68, 68, 0.16); color: var(--err); }
+.mcp-actions { display: flex; gap: 6px; margin-top: 2px; }
+.token-box { display: flex; gap: 4px; margin-top: 4px; }
+.token-box input { flex: 1; min-width: 0; font-size: 11px; }
+.mcp-msg { font-size: 11px; color: var(--accent); line-height: 1.35; }
 
 .mcp-form {
   display: flex;

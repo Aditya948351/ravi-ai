@@ -122,18 +122,57 @@ function renderConnectors(connectors, mcpServers) {
   for (const c of connectors || []) {
     const card = document.createElement("div");
     card.className = "mcp-card";
+    const badgeClass = c.authenticated ? "auth-badge ok" : "auth-badge off";
+    const badgeText = c.authenticated ? "Connected" : "Not Connected";
+    const btnText = c.authenticated ? "Disconnect" : "Authorize";
+
     card.innerHTML = `
       <div class="mcp-card-top">
         <span class="mcp-name">${c.name}</span>
-        <button class="tb-btn">${c.enabled ? "Connected" : "Connect"}</button>
+        <span class="${badgeClass}">${badgeText}</span>
       </div>
       <div class="mcp-desc">${c.description}</div>
-      <div class="mcp-meta">CLI: ${c.cli_available ? "detected" : "not on PATH"}</div>
+      <div class="mcp-meta">${c.account || (c.cli_available ? "CLI ready — click Authorize" : "Browser token / CLI setup")}</div>
+      <div class="mcp-actions">
+        <button class="tb-btn auth-btn">${btnText}</button>
+      </div>
+      <div class="token-box" style="display:none;">
+        <input type="password" class="token-input" placeholder="Paste token here..." />
+        <button class="primary-btn save-token-btn">Save</button>
+      </div>
+      <div class="mcp-msg"></div>
     `;
-    card.querySelector("button").onclick = async () => {
-      await api().toggle_connector(c.name, !c.enabled);
-      await refreshState();
+
+    const authBtn = card.querySelector(".auth-btn");
+    const tokenBox = card.querySelector(".token-box");
+    const tokenInput = card.querySelector(".token-input");
+    const saveTokenBtn = card.querySelector(".save-token-btn");
+    const msgEl = card.querySelector(".mcp-msg");
+
+    authBtn.onclick = async () => {
+      if (c.authenticated) {
+        await api().disconnect_connector(c.name);
+        await refreshState();
+        return;
+      }
+      const res = await api().authorize_connector(c.name);
+      msgEl.textContent = res.message || "";
+      if (res.mode === "token_prompt") {
+        tokenBox.style.display = "flex";
+      }
     };
+
+    saveTokenBtn.onclick = async () => {
+      const val = tokenInput.value.trim();
+      if (!val) return;
+      const res = await api().save_connector_token(c.name, val);
+      if (res.ok) {
+        await refreshState();
+      } else {
+        msgEl.textContent = res.error || "Failed to save token.";
+      }
+    };
+
     els.connectorsList.appendChild(card);
   }
 

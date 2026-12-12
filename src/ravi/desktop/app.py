@@ -12,11 +12,18 @@ from ravi.connectors.registry import (
     add_mcp_server as reg_add_mcp,
 )
 from ravi.connectors.registry import (
+    disconnect_connector as reg_disconnect,
+)
+from ravi.connectors.registry import (
     list_connectors,
     set_connector,
+    start_connector_auth,
 )
 from ravi.connectors.registry import (
     remove_mcp_server as reg_remove_mcp,
+)
+from ravi.connectors.registry import (
+    save_connector_token as reg_save_token,
 )
 from ravi.connectors.registry import (
     toggle_mcp_server as reg_toggle_mcp,
@@ -63,6 +70,8 @@ class DesktopAPI:
                 {
                     "name": c.name,
                     "enabled": c.enabled,
+                    "authenticated": c.authenticated,
+                    "account": c.account,
                     "description": c.description,
                     "cli_available": c.cli_available,
                 }
@@ -138,6 +147,23 @@ class DesktopAPI:
             return {"ok": True}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
+
+    def authorize_connector(self, name: str) -> dict[str, Any]:
+        """Start the interactive browser/CLI authorization flow for a connector."""
+        return start_connector_auth(name)
+
+    def save_connector_token(self, name: str, token: str) -> dict[str, Any]:
+        """Save a token for Hugging Face or GitHub and persist config."""
+        res = reg_save_token(self.config, name, token)
+        if res.get("ok"):
+            save_config(self.config)
+        return res
+
+    def disconnect_connector(self, name: str) -> dict[str, Any]:
+        """Disconnect/logout a connector and persist config."""
+        res = reg_disconnect(self.config, name)
+        save_config(self.config)
+        return res
 
     def add_mcp_server(
         self, name: str, transport: str, target: str, args_text: str = ""
