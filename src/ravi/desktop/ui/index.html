@@ -3,83 +3,135 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RAVI — Local Coding Desktop</title>
+  <title>RAVI — Local Code Editor</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
+  <div class="ide-root">
+    <!-- Top Workbench Bar -->
+    <header class="titlebar">
+      <div class="titlebar-left">
         <div class="sun-dot"></div>
-        <div>
-          <h1>RAVI</h1>
-          <p class="subtitle">Local Qwen + Ollama</p>
-        </div>
+        <span class="brand-name">RAVI</span>
+        <span id="workspacePath" class="workspace-badge"></span>
+        <button id="browseBtn" class="tb-btn">Open Folder</button>
       </div>
+      <div class="titlebar-right">
+        <span id="ollamaStatus" class="status-pill offline">Checking Ollama...</span>
+        <select id="modelSelect" title="Active Qwen Model"></select>
+        <button id="refreshBtn" class="tb-btn" title="Refresh">↻</button>
+      </div>
+    </header>
 
-      <section class="panel-card">
-        <div class="card-header">
-          <span>Ollama Engine</span>
-          <button id="refreshBtn" class="ghost-btn" title="Refresh status">↻</button>
+    <!-- Main 4-Column IDE Body -->
+    <div class="workbench">
+      <!-- Activity Bar -->
+      <nav class="activity-bar">
+        <button class="act-btn active" data-view="explorer" title="Explorer">📁</button>
+        <button class="act-btn" data-view="search" title="Search">🔍</button>
+        <button class="act-btn" data-view="mcp" title="MCP & Connectors">🔌</button>
+      </nav>
+
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <!-- Explorer View -->
+        <div id="view-explorer" class="side-view active">
+          <div class="side-header">
+            <span>EXPLORER</span>
+            <button id="newFileBtn" class="ghost-btn" title="New File">+ File</button>
+          </div>
+          <ul id="fileList" class="file-list"></ul>
         </div>
-        <div id="ollamaStatus" class="status-pill offline">Checking...</div>
-        <label class="field-label" for="modelSelect">Active Qwen Model</label>
-        <select id="modelSelect"></select>
-        <div id="ollamaHint" class="hint-text"></div>
+
+        <!-- Search View -->
+        <div id="view-search" class="side-view">
+          <div class="side-header"><span>SEARCH</span></div>
+          <div class="search-box">
+            <input id="searchInput" type="text" placeholder="Search in workspace..." />
+            <button id="searchBtn" class="tb-btn">Go</button>
+          </div>
+          <ul id="searchResults" class="search-list"></ul>
+        </div>
+
+        <!-- MCP & Connectors View -->
+        <div id="view-mcp" class="side-view">
+          <div class="side-header"><span>MCP & CONNECTORS</span></div>
+          <div id="connectorsList" class="mcp-list"></div>
+
+          <div class="side-subheader">CUSTOM MCP SERVERS</div>
+          <div id="mcpServersList" class="mcp-list"></div>
+
+          <form id="mcpForm" class="mcp-form">
+            <input id="mcpName" type="text" placeholder="Name (e.g. github)" required />
+            <select id="mcpTransport">
+              <option value="stdio">stdio (command)</option>
+              <option value="http">http (URL)</option>
+            </select>
+            <input id="mcpTarget" type="text" placeholder="Command or URL (e.g. npx)" required />
+            <input id="mcpArgs" type="text" placeholder="Args (e.g. -y @modelcontextprotocol/server-github)" />
+            <button type="submit" class="primary-btn full-btn">+ Connect MCP</button>
+          </form>
+        </div>
+      </aside>
+
+      <!-- Center Code Editor + Integrated Terminal -->
+      <section class="editor-column">
+        <div class="tabs-bar">
+          <div id="tabsList" class="tabs-list"></div>
+          <button id="saveBtn" class="tb-btn save-btn" disabled title="Save (Ctrl+S)">Save</button>
+        </div>
+
+        <div class="editor-wrap">
+          <pre id="lineGutter" class="line-gutter">1</pre>
+          <textarea
+            id="codeEditor"
+            class="code-editor"
+            spellcheck="false"
+            placeholder="Open a file from the Explorer or ask RAVI on the right to generate code..."
+          ></textarea>
+        </div>
+
+        <div class="terminal-pane">
+          <div class="terminal-header">
+            <span>TERMINAL (RAVI Shell)</span>
+            <div class="shell-bar">
+              <input id="cmdInput" type="text" value="pytest -v" placeholder="Run command (git, pytest, npm)..." />
+              <button id="runCmdBtn" class="tb-btn">Run</button>
+            </div>
+          </div>
+          <pre id="cmdOutput" class="terminal-out">Ready.</pre>
+        </div>
       </section>
 
-      <section class="panel-card files-card">
-        <div class="card-header">
-          <span>Workspace</span>
-          <button id="browseBtn" class="ghost-btn">Open</button>
+      <!-- Right AI Assistant Pane -->
+      <aside class="ai-pane">
+        <div class="ai-header">
+          <span>RAVI ASSISTANT</span>
+          <div class="quick-actions">
+            <button class="chip" data-prompt="Analyse this project and list any bugs or failing tests.">Analyse</button>
+            <button class="chip" data-prompt="Run pytest and fix any failing tests.">Fix tests</button>
+          </div>
         </div>
-        <div id="workspacePath" class="workspace-path"></div>
-        <ul id="fileList" class="file-list"></ul>
-      </section>
-    </aside>
 
-    <main class="main-area">
-      <header class="topbar">
-        <div class="quick-actions">
-          <button class="chip" data-prompt="Analyse this project and list any bugs or failing tests.">Analyse project</button>
-          <button class="chip" data-prompt="Run pytest and fix any failing tests.">Fix failing tests</button>
-          <button class="chip" data-prompt="Review the code structure and suggest cleanups.">Code review</button>
+        <div id="chatFeed" class="chat-feed">
+          <div class="welcome-card">
+            <h3>RAVI Code — Qwen + Ollama</h3>
+            <p>100% offline local coding. Ask RAVI to create files, edit code, clone repos, or run tests.</p>
+          </div>
         </div>
-        <span class="badge">100% Offline · Zero API Keys</span>
-      </header>
 
-      <section id="chatFeed" class="chat-feed">
-        <div class="welcome-card">
-          <h2>RAVI Code — Ready</h2>
-          <p>Powered by your local <strong>Ollama + Qwen</strong> model. Ask RAVI to inspect files, edit code, and run tests directly in your workspace.</p>
+        <div class="composer">
+          <textarea id="promptInput" rows="2" placeholder="Ask RAVI to write, edit, or explain code... (Ctrl+Enter)"></textarea>
+          <button id="sendBtn" class="primary-btn">Send</button>
         </div>
-      </section>
+      </aside>
+    </div>
 
-      <footer class="composer">
-        <textarea id="promptInput" rows="2" placeholder="Ask RAVI to read, edit, or test code... (Ctrl+Enter to send)"></textarea>
-        <button id="sendBtn" class="primary-btn">Run</button>
-      </footer>
-    </main>
-
-    <aside class="inspector">
-      <section class="panel-card inspector-file">
-        <div class="card-header">
-          <span id="previewTitle">File Preview</span>
-        </div>
-        <pre id="filePreview" class="code-box">Click a file on the left to inspect it.</pre>
-      </section>
-
-      <section class="panel-card inspector-shell">
-        <div class="card-header">
-          <span>RAVI Shell</span>
-        </div>
-        <div class="shell-bar">
-          <input id="cmdInput" type="text" value="pytest -v" placeholder="Command to run..." />
-          <button id="runCmdBtn" class="secondary-btn">Exec</button>
-        </div>
-        <pre id="cmdOutput" class="code-box shell-out">Ready.</pre>
-      </section>
-    </aside>
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar">
+      <span id="statusLeft">RAVI Local IDE · Zero API Keys</span>
+      <span id="statusRight">Ln 1, Col 1 · UTF-8</span>
+    </footer>
   </div>
 
   <script src="app.js"></script>

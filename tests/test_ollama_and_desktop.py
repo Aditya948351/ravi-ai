@@ -103,3 +103,26 @@ def test_execute_coding_tool_handles_aliases_and_missing_keys(tmp_path: Path) ->
 
     err_out = execute_coding_tool(tmp_path, "write_file", {"content": "missing path"})
     assert err_out.startswith("Tool error (write_file):")
+
+
+def test_desktop_api_editor_and_mcp_crud(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("ravi.desktop.app.save_config", lambda cfg: tmp_path / "cfg.json")
+    api = DesktopAPI(workspace=tmp_path, config=RaviConfig())
+
+    saved = api.save_file("src/page.html", "<h1>Hello</h1>\n")
+    assert saved["ok"] is True
+
+    raw = api.read_raw_file("src/page.html")
+    assert raw["ok"] is True
+    assert raw["content"] == "<h1>Hello</h1>\n"
+
+    hits = api.search_files("Hello")
+    assert hits["matches"] == [{"path": "src/page.html", "line": 1, "text": "<h1>Hello</h1>"}]
+
+    assert api.toggle_connector("github", True)["ok"] is True
+    added = api.add_mcp_server("github", "stdio", "npx", "-y @modelcontextprotocol/server-github")
+    assert added["ok"] is True
+    assert len(api.get_state()["mcp_servers"]) == 1
+    assert api.toggle_mcp_server("github", False)["ok"] is True
+    assert api.remove_mcp_server("github")["ok"] is True
+    assert api.get_state()["mcp_servers"] == []

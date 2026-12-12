@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 DEFAULT_CONFIG_DIR = Path.home() / ".ravi"
 DEFAULT_CONFIG_PATH = DEFAULT_CONFIG_DIR / "config.json"
@@ -44,6 +45,7 @@ class RaviConfig:
     n_gpu_layers: int = -1
     n_ctx: int = 8192
     connectors: dict[str, bool] = field(default_factory=default_connectors)
+    mcp_servers: list[dict[str, Any]] = field(default_factory=list)
 
 
 def load_config(config_path: Path | None = None) -> RaviConfig:
@@ -55,6 +57,9 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
     connectors = default_connectors()
     connectors.update(raw.get("connectors", {}))
+    mcp_servers = raw.get("mcp_servers", [])
+    if not isinstance(mcp_servers, list):
+        mcp_servers = []
     return RaviConfig(
         ollama_url=raw.get("ollama_url", RaviConfig.ollama_url),
         ollama_model=raw.get("ollama_model", RaviConfig.ollama_model),
@@ -64,6 +69,7 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
         n_gpu_layers=int(raw.get("n_gpu_layers", -1)),
         n_ctx=int(raw.get("n_ctx", 8192)),
         connectors=connectors,
+        mcp_servers=mcp_servers,
     )
 
 

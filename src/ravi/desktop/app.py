@@ -1,12 +1,26 @@
-"""Python desktop bridge for RAVI's HTML/CSS/JS UI using pywebview."""
+"""Python desktop bridge for RAVI's HTML/CSS/JS IDE UI using pywebview."""
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any
 
-from ravi.code.tools import list_project_files, read_file_snippet
+from ravi.code.tools import list_project_files, read_file_snippet, search_text
 from ravi.config import RaviConfig, load_config, save_config
+from ravi.connectors.registry import (
+    add_mcp_server as reg_add_mcp,
+)
+from ravi.connectors.registry import (
+    list_connectors,
+    set_connector,
+)
+from ravi.connectors.registry import (
+    remove_mcp_server as reg_remove_mcp,
+)
+from ravi.connectors.registry import (
+    toggle_mcp_server as reg_toggle_mcp,
+)
 from ravi.core.ollama import OllamaClient, ensure_ollama_running, run_coding_agent
 from ravi.shell.runner import run_shell_command
 
@@ -26,12 +40,18 @@ class DesktopAPI:
         """Bind the active pywebview window for native dialogs."""
         self._window = window
 
+    def _safe_path(self, rel_path: str) -> Path | None:
+        target = (self.workspace / rel_path).resolve()
+        if target != self.workspace and self.workspace not in target.parents:
+            return None
+        return target
+
     def get_state(self) -> dict[str, Any]:
-        """Return workspace files, Ollama status, and selected Qwen model."""
+        """Return workspace files, Ollama status, connectors, and MCP servers."""
         status = self.ollama.status()
         return {
             "workspace": str(self.workspace),
-            "files": list_project_files(self.workspace, max_files=150),
+            "files": list_project_files(self.workspace, max_files=250),
             "selected_model": self.config.ollama_model,
             "ollama": {
                 "running": status.running,
@@ -39,6 +59,16 @@ class DesktopAPI:
                 "models": status.models,
                 "error": status.error,
             },
+            "connectors": [
+                {
+                    "name": c.name,
+                    "enabled": c.enabled,
+                    "description": c.description,
+                    "cli_available": c.cli_available,
+                }
+                for c in list_connectors(self.config)
+            ],
+            "mcp_servers": self.config.mcp_servers,
         }
 
     def set_model(self, model_name: str) -> dict[str, str]:
@@ -61,13 +91,81 @@ class DesktopAPI:
         return {"workspace": str(self.workspace)}
 
     def read_file(self, rel_path: str) -> dict[str, str]:
-        """Read a workspace file safely for the preview panel."""
-        target = (self.workspace / rel_path).resolve()
-        if target != self.workspace and self.workspace not in target.parents:
+        """Read a workspace file snippet (numbered) for quick inspection."""
+        target = self._safe_path(rel_path)
+        if target is None:
             return {"content": "Access denied: path outside workspace."}
         if not target.is_file():
             return {"content": f"File not found: {rel_path}"}
         return {"content": read_file_snippet(target, start_line=1, end_line=250)}
+
+    def read_raw_file(self, rel_path: str) -> dict[str, Any]:
+        """Read raw UTF-8 text of a workspace file for editing in the code editor."""
+        target = self._safe_path(rel_path)
+        if target is None:
+            return {"ok": False, "error": "Access denied: path outside workspace."}
+        if not target.is_file():
+            return {"ok": False, "error": f"File not found: {rel_path}"}
+        return {
+            "ok": True,
+            "path": rel_path,
+            "content": target.read_text(encoding="utf-8", errors="replace"),
+        }
+
+    def save_file(self, rel_path: str, content: str) -> dict[str, Any]:
+        """Save edited content from the code editor to disk."""
+        target = self._safe_path(rel_path)
+        if target is None:
+            return {"ok": False, "error": "Access denied: path outside workspace."}
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return {"ok": True, "path": rel_path}
+
+    def search_files(self, query: str) -> dict[str, Any]:
+        """Search workspace files for a substring."""
+        matches = search_text(self.workspace, query.strip(), max_results=50)
+        return {
+            "matches": [
+                {"path": p, "line": ln, "text": txt} for p, ln, txt in matches
+            ]
+        }
+
+    def toggle_connector(self, name: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable a built-in connector (github, firebase-mcp, huggingface)."""
+        try:
+            set_connector(self.config, name, enabled)
+            save_config(self.config)
+            return {"ok": True}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def add_mcp_server(
+        self, name: str, transport: str, target: str, args_text: str = ""
+    ) -> dict[str, Any]:
+        """Add or update a custom MCP server in local config."""
+        try:
+            args = shlex.split(args_text) if args_text.strip() else []
+            entry = reg_add_mcp(
+                self.config, name=name, target=target, transport=transport, args=args
+            )
+            save_config(self.config)
+            return {"ok": True, "server": entry}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def toggle_mcp_server(self, name: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable a custom MCP server."""
+        ok = reg_toggle_mcp(self.config, name, enabled)
+        if ok:
+            save_config(self.config)
+        return {"ok": ok}
+
+    def remove_mcp_server(self, name: str) -> dict[str, Any]:
+        """Delete a custom MCP server from local config."""
+        ok = reg_remove_mcp(self.config, name)
+        if ok:
+            save_config(self.config)
+        return {"ok": ok}
 
     def run_command(self, command: str) -> dict[str, Any]:
         """Run a shell command in the active workspace."""
@@ -119,12 +217,12 @@ def launch_desktop(workspace: Path | None = None, config: RaviConfig | None = No
     ensure_ollama_running(OllamaClient(base_url=cfg.ollama_url), project_root=root)
     api = DesktopAPI(workspace=root, config=cfg)
     window = webview.create_window(
-        title="RAVI — Local Coding Desktop (Qwen + Ollama)",
+        title="RAVI — Local Code Editor (Qwen + Ollama)",
         url=UI_INDEX.as_uri(),
         js_api=api,
-        width=1280,
-        height=820,
-        min_size=(960, 640),
+        width=1400,
+        height=880,
+        min_size=(1040, 680),
     )
     api.attach_window(window)
     webview.start(debug=False)

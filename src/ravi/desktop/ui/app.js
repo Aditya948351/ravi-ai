@@ -1,32 +1,170 @@
 const els = {
-  ollamaStatus: document.getElementById("ollamaStatus"),
-  ollamaHint: document.getElementById("ollamaHint"),
-  modelSelect: document.getElementById("modelSelect"),
   workspacePath: document.getElementById("workspacePath"),
-  fileList: document.getElementById("fileList"),
-  chatFeed: document.getElementById("chatFeed"),
-  promptInput: document.getElementById("promptInput"),
-  sendBtn: document.getElementById("sendBtn"),
-  refreshBtn: document.getElementById("refreshBtn"),
   browseBtn: document.getElementById("browseBtn"),
-  previewTitle: document.getElementById("previewTitle"),
-  filePreview: document.getElementById("filePreview"),
+  ollamaStatus: document.getElementById("ollamaStatus"),
+  modelSelect: document.getElementById("modelSelect"),
+  refreshBtn: document.getElementById("refreshBtn"),
+  fileList: document.getElementById("fileList"),
+  newFileBtn: document.getElementById("newFileBtn"),
+  searchInput: document.getElementById("searchInput"),
+  searchBtn: document.getElementById("searchBtn"),
+  searchResults: document.getElementById("searchResults"),
+  connectorsList: document.getElementById("connectorsList"),
+  mcpServersList: document.getElementById("mcpServersList"),
+  mcpForm: document.getElementById("mcpForm"),
+  mcpName: document.getElementById("mcpName"),
+  mcpTransport: document.getElementById("mcpTransport"),
+  mcpTarget: document.getElementById("mcpTarget"),
+  mcpArgs: document.getElementById("mcpArgs"),
+  tabsList: document.getElementById("tabsList"),
+  saveBtn: document.getElementById("saveBtn"),
+  lineGutter: document.getElementById("lineGutter"),
+  codeEditor: document.getElementById("codeEditor"),
   cmdInput: document.getElementById("cmdInput"),
   runCmdBtn: document.getElementById("runCmdBtn"),
   cmdOutput: document.getElementById("cmdOutput"),
+  chatFeed: document.getElementById("chatFeed"),
+  promptInput: document.getElementById("promptInput"),
+  sendBtn: document.getElementById("sendBtn"),
+  statusLeft: document.getElementById("statusLeft"),
+  statusRight: document.getElementById("statusRight"),
 };
+
+const openTabs = new Map(); // path -> { content, dirty }
+let activePath = null;
 
 function api() {
   return window.pywebview && window.pywebview.api;
 }
 
-function appendMessage(role, text) {
-  const div = document.createElement("div");
-  div.className = `msg ${role}`;
-  div.textContent = text;
-  els.chatFeed.appendChild(div);
-  els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
-  return div;
+function updateGutter() {
+  const lines = els.codeEditor.value.split("\n").length;
+  els.lineGutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+  els.lineGutter.scrollTop = els.codeEditor.scrollTop;
+}
+
+function updateCursorStatus() {
+  const pos = els.codeEditor.selectionStart || 0;
+  const before = els.codeEditor.value.slice(0, pos).split("\n");
+  els.statusRight.textContent = `Ln ${before.length}, Col ${before[before.length - 1].length + 1} · UTF-8`;
+}
+
+function renderTabs() {
+  els.tabsList.innerHTML = "";
+  for (const [path, tab] of openTabs.entries()) {
+    const div = document.createElement("div");
+    div.className = `tab ${path === activePath ? "active" : ""}`;
+    const label = document.createElement("span");
+    label.textContent = `${path.split("/").pop()}${tab.dirty ? " ●" : ""}`;
+    label.title = path;
+    label.onclick = () => switchTab(path);
+
+    const close = document.createElement("button");
+    close.className = "tab-close";
+    close.textContent = "×";
+    close.onclick = (e) => {
+      e.stopPropagation();
+      openTabs.delete(path);
+      if (activePath === path) {
+        const next = openTabs.keys().next().value || null;
+        if (next) switchTab(next);
+        else {
+          activePath = null;
+          els.codeEditor.value = "";
+          els.saveBtn.disabled = true;
+          updateGutter();
+        }
+      }
+      renderTabs();
+    };
+
+    div.appendChild(label);
+    div.appendChild(close);
+    els.tabsList.appendChild(div);
+  }
+}
+
+function switchTab(path) {
+  activePath = path;
+  const tab = openTabs.get(path);
+  els.codeEditor.value = tab ? tab.content : "";
+  els.saveBtn.disabled = !(tab && tab.dirty);
+  els.statusLeft.textContent = path;
+  updateGutter();
+  renderTabs();
+}
+
+async function openFile(relPath) {
+  if (!api()) return;
+  if (!openTabs.has(relPath)) {
+    const res = await api().read_raw_file(relPath);
+    if (!res.ok) return;
+    openTabs.set(relPath, { content: res.content, dirty: false });
+  }
+  switchTab(relPath);
+}
+
+async function saveActiveFile() {
+  if (!api() || !activePath) return;
+  const content = els.codeEditor.value;
+  const res = await api().save_file(activePath, content);
+  if (res.ok) {
+    openTabs.set(activePath, { content, dirty: false });
+    els.saveBtn.disabled = true;
+    els.statusLeft.textContent = `Saved ${activePath}`;
+    renderTabs();
+    await refreshState();
+  }
+}
+
+function renderConnectors(connectors, mcpServers) {
+  els.connectorsList.innerHTML = "";
+  for (const c of connectors || []) {
+    const card = document.createElement("div");
+    card.className = "mcp-card";
+    card.innerHTML = `
+      <div class="mcp-card-top">
+        <span class="mcp-name">${c.name}</span>
+        <button class="tb-btn">${c.enabled ? "Connected" : "Connect"}</button>
+      </div>
+      <div class="mcp-desc">${c.description}</div>
+      <div class="mcp-meta">CLI: ${c.cli_available ? "detected" : "not on PATH"}</div>
+    `;
+    card.querySelector("button").onclick = async () => {
+      await api().toggle_connector(c.name, !c.enabled);
+      await refreshState();
+    };
+    els.connectorsList.appendChild(card);
+  }
+
+  els.mcpServersList.innerHTML = "";
+  if (!mcpServers || mcpServers.length === 0) {
+    els.mcpServersList.innerHTML = `<div class="mcp-desc">No custom MCP servers added yet.</div>`;
+    return;
+  }
+  for (const srv of mcpServers) {
+    const card = document.createElement("div");
+    card.className = "mcp-card";
+    card.innerHTML = `
+      <div class="mcp-card-top">
+        <span class="mcp-name">${srv.name} (${srv.transport})</span>
+        <div>
+          <button class="tb-btn toggle-btn">${srv.enabled ? "On" : "Off"}</button>
+          <button class="tb-btn del-btn">×</button>
+        </div>
+      </div>
+      <div class="mcp-meta">${srv.target} ${(srv.args || []).join(" ")}</div>
+    `;
+    card.querySelector(".toggle-btn").onclick = async () => {
+      await api().toggle_mcp_server(srv.name, !srv.enabled);
+      await refreshState();
+    };
+    card.querySelector(".del-btn").onclick = async () => {
+      await api().remove_mcp_server(srv.name);
+      await refreshState();
+    };
+    els.mcpServersList.appendChild(card);
+  }
 }
 
 async function refreshState() {
@@ -38,20 +176,26 @@ async function refreshState() {
   for (const rel of state.files) {
     const li = document.createElement("li");
     li.textContent = rel;
-    li.onclick = () => previewFile(rel);
+    if (rel === activePath) li.classList.add("active");
+    li.onclick = () => openFile(rel);
     els.fileList.appendChild(li);
+  }
+
+  if (activePath && openTabs.has(activePath) && !openTabs.get(activePath).dirty) {
+    const res = await api().read_raw_file(activePath);
+    if (res.ok) {
+      openTabs.set(activePath, { content: res.content, dirty: false });
+      els.codeEditor.value = res.content;
+      updateGutter();
+    }
   }
 
   if (state.ollama.running) {
     els.ollamaStatus.textContent = "Ollama Online";
     els.ollamaStatus.className = "status-pill online";
-    els.ollamaHint.textContent = state.ollama.models.length
-      ? `${state.ollama.models.length} local model(s) ready.`
-      : "No models pulled yet. Run: ollama pull qwen2.5-coder:7b";
   } else {
     els.ollamaStatus.textContent = "Ollama Offline";
     els.ollamaStatus.className = "status-pill offline";
-    els.ollamaHint.textContent = "Start Ollama, then run: ollama pull qwen2.5-coder:7b";
   }
 
   const options = new Set([
@@ -69,12 +213,17 @@ async function refreshState() {
     opt.selected = m === state.selected_model;
     els.modelSelect.appendChild(opt);
   }
+
+  renderConnectors(state.connectors, state.mcp_servers);
 }
 
-async function previewFile(relPath) {
-  const res = await api().read_file(relPath);
-  els.previewTitle.textContent = relPath;
-  els.filePreview.textContent = res.content;
+function appendMessage(role, text) {
+  const div = document.createElement("div");
+  div.className = `msg ${role}`;
+  div.textContent = text;
+  els.chatFeed.appendChild(div);
+  els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+  return div;
 }
 
 async function sendPrompt() {
@@ -113,11 +262,81 @@ async function runShell() {
     (res.stderr ? `stderr:\n${res.stderr}` : "");
 }
 
+// Activity bar switching
+for (const btn of document.querySelectorAll(".act-btn")) {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".act-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".side-view").forEach((v) => v.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(`view-${btn.dataset.view}`).classList.add("active");
+  });
+}
+
+els.codeEditor.addEventListener("input", () => {
+  if (activePath && openTabs.has(activePath)) {
+    openTabs.set(activePath, { content: els.codeEditor.value, dirty: true });
+    els.saveBtn.disabled = false;
+    renderTabs();
+  }
+  updateGutter();
+  updateCursorStatus();
+});
+els.codeEditor.addEventListener("scroll", () => {
+  els.lineGutter.scrollTop = els.codeEditor.scrollTop;
+});
+els.codeEditor.addEventListener("click", updateCursorStatus);
+els.codeEditor.addEventListener("keyup", updateCursorStatus);
+els.codeEditor.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveActiveFile();
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    const start = els.codeEditor.selectionStart;
+    const end = els.codeEditor.selectionEnd;
+    els.codeEditor.value =
+      els.codeEditor.value.slice(0, start) + "  " + els.codeEditor.value.slice(end);
+    els.codeEditor.selectionStart = els.codeEditor.selectionEnd = start + 2;
+  }
+});
+
+els.saveBtn.addEventListener("click", saveActiveFile);
+els.newFileBtn.addEventListener("click", async () => {
+  const rel = window.prompt("New file path (e.g. index.html or src/app.py):");
+  if (!rel || !api()) return;
+  await api().save_file(rel.trim(), "");
+  await refreshState();
+  await openFile(rel.trim());
+});
+
+els.searchBtn.addEventListener("click", async () => {
+  if (!api()) return;
+  const res = await api().search_files(els.searchInput.value);
+  els.searchResults.innerHTML = "";
+  for (const m of res.matches || []) {
+    const li = document.createElement("li");
+    li.textContent = `${m.path}:${m.line} — ${m.text}`;
+    li.onclick = () => openFile(m.path);
+    els.searchResults.appendChild(li);
+  }
+});
+
+els.mcpForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!api()) return;
+  await api().add_mcp_server(
+    els.mcpName.value,
+    els.mcpTransport.value,
+    els.mcpTarget.value,
+    els.mcpArgs.value
+  );
+  els.mcpForm.reset();
+  await refreshState();
+});
+
 els.sendBtn.addEventListener("click", sendPrompt);
 els.promptInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    sendPrompt();
-  }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sendPrompt();
 });
 els.refreshBtn.addEventListener("click", refreshState);
 els.runCmdBtn.addEventListener("click", runShell);
@@ -127,6 +346,11 @@ els.modelSelect.addEventListener("change", async () => {
 els.browseBtn.addEventListener("click", async () => {
   if (!api()) return;
   await api().choose_workspace();
+  openTabs.clear();
+  activePath = null;
+  els.codeEditor.value = "";
+  renderTabs();
+  updateGutter();
   await refreshState();
 });
 
