@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAVI — JARVIS HUD</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="hud-root">
+    <header class="hud-top">
+      <div class="hud-brand">
+        <span class="reactor-mini"></span>
+        <span class="hud-title">R A V I</span>
+        <span class="hud-sub">SYSTEM INTELLIGENCE · RTX 4050</span>
+      </div>
+      <div class="hud-controls">
+        <span id="netBadge" class="pill off">NET: ...</span>
+        <span id="aiBadge" class="pill off">LOCAL AI: ...</span>
+        <select id="modelSelect" title="Local Ollama Model"></select>
+        <label class="voice-toggle">
+          <input id="voiceToggle" type="checkbox" />
+          <span>Voice</span>
+        </label>
+      </div>
+    </header>
+
+    <div class="hud-grid">
+      <!-- Left: System Telemetry + Desktop Quick Actions -->
+      <aside class="hud-panel">
+        <div class="panel-title">SYSTEM TELEMETRY</div>
+        <div class="metric">
+          <div class="metric-row"><span>CPU</span><span id="cpuVal">0%</span></div>
+          <div class="bar"><div id="cpuBar" class="bar-fill"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span>RAM</span><span id="ramVal">0 GB</span></div>
+          <div class="bar"><div id="ramBar" class="bar-fill"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span>GPU</span><span id="gpuName">RTX 4050</span></div>
+          <div class="metric-row small"><span id="gpuVram">0 / 0 MB</span><span id="gpuTemp">0°C</span></div>
+          <div class="bar"><div id="gpuBar" class="bar-fill gold"></div></div>
+        </div>
+        <div class="metric-row small"><span>Battery</span><span id="batVal">--</span></div>
+
+        <div class="panel-title" style="margin-top:8px;">DESKTOP ACTIONS</div>
+        <div class="actions-grid">
+          <button class="act-btn" data-act="open" data-arg="chrome">Chrome</button>
+          <button class="act-btn" data-act="open" data-arg="vscode">VS Code</button>
+          <button class="act-btn" data-act="open" data-arg="explorer">Explorer</button>
+          <button class="act-btn" data-act="screenshot" data-arg="">Screenshot</button>
+          <button class="act-btn" data-act="volume" data-arg="up">Vol +</button>
+          <button class="act-btn" data-act="volume" data-arg="down">Vol -</button>
+          <button class="act-btn" data-act="volume" data-arg="mute">Mute</button>
+          <button class="act-btn" data-act="open" data-arg="terminal">Terminal</button>
+        </div>
+      </aside>
+
+      <!-- Center: Arc Reactor + Conversation -->
+      <main class="hud-center">
+        <div class="reactor-stage">
+          <div id="reactorCore" class="reactor-ring">
+            <div class="reactor-inner">RAVI</div>
+          </div>
+          <div id="reactorStatus" class="reactor-status">STANDBY · READY</div>
+        </div>
+
+        <section id="chatFeed" class="chat-feed">
+          <div class="welcome">
+            <strong>Good evening.</strong> I'm running locally on your RTX 4050 with Desktop Actions and Local RAG.
+          </div>
+        </section>
+
+        <div id="progressWrap" class="progress-wrap hidden">
+          <div class="progress-track"><div class="progress-fill"></div></div>
+          <span id="progressText" class="progress-text">Processing...</span>
+        </div>
+
+        <footer class="composer">
+          <input id="promptInput" type="text" placeholder="Command RAVI (e.g. 'open chrome Profile 1', 'take screenshot', or ask from your docs)..." />
+          <button id="sendBtn" class="btn-primary">Execute</button>
+          <button id="stopBtn" class="btn-stop hidden">Stop</button>
+        </footer>
+      </main>
+
+      <!-- Right: Local RAG + Memory Training -->
+      <aside class="hud-panel">
+        <div class="panel-title">LOCAL RAG & MEMORY</div>
+        <div id="ragStats" class="rag-stats">0 Q&A · 0 doc chunks</div>
+        <button id="indexBtn" class="btn-outline">+ Index Folder for RAG</button>
+        <div id="indexMsg" class="hint"></div>
+
+        <div class="panel-title" style="margin-top:8px;">TEACH RAVI (SQLite)</div>
+        <form id="teachForm" class="teach-form">
+          <input id="teachQ" type="text" placeholder="When I ask... (e.g. my github)" required />
+          <input id="teachA" type="text" placeholder="Remember... (e.g. github.com/Aditya948351)" required />
+          <button type="submit" class="btn-primary">Save to Memory</button>
+        </form>
+
+        <div class="panel-title" style="margin-top:8px;">RECENT MEMORY</div>
+        <ul id="qaList" class="qa-list"></ul>
+      </aside>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

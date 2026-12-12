@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ravi-ai"
+version = "0.2.0"
+description = "RAVI v2 — Local JARVIS-style System Assistant & RAG on RTX 4050"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [{ name = "Aditya948351" }]
+dependencies = [
+    "psutil>=6.0.0",
+]
+
+[project.optional-dependencies]
+desktop = [
+    "pywebview>=5.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+ravi = "ravi.hud.app:launch_hud"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ravi = ["hud/ui/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

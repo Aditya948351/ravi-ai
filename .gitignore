@@ -14,9 +14,11 @@ env/
 .ravi/
 runtime/
 models/
+ref_RAVI_v1/
 *.gguf
 *.bin
 *.safetensors
+*.db
 
 # Testing & linting
 .pytest_cache/
@@ -28,9 +30,3 @@ htmlcov/
 .env
 .env.*
 !.env.example
-
-# Web / Firebase Hosting (Phase 2+)
-node_modules/
-web/dist/
-.firebase/
-firebase-debug.log
