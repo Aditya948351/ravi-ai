@@ -8,12 +8,10 @@
 </head>
 <body>
   <div class="ide-root">
-    <!-- Top Workbench Bar -->
+    <!-- Compact Workbench Toolbar -->
     <header class="titlebar">
       <div class="titlebar-left">
-        <div class="sun-dot"></div>
-        <span class="brand-name">RAVI</span>
-        <span id="workspacePath" class="workspace-badge"></span>
+        <select id="recentSelect" title="Recent Projects"></select>
         <button id="browseBtn" class="tb-btn">Open Folder</button>
       </div>
       <div class="titlebar-right">
@@ -42,7 +40,10 @@
         <div id="view-explorer" class="side-view active">
           <div class="side-header">
             <span>EXPLORER</span>
-            <button id="newFileBtn" class="ghost-btn" title="New File">+ File</button>
+            <div class="explorer-actions">
+              <button id="newFolderBtn" class="ghost-btn" title="New Folder">+ Folder</button>
+              <button id="newFileBtn" class="ghost-btn" title="New File">+ File</button>
+            </div>
           </div>
           <ul id="fileList" class="file-list"></ul>
         </div>

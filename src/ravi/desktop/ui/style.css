@@ -33,14 +33,26 @@ html, body {
 }
 
 .titlebar {
-  height: 38px;
-  background: var(--panel);
+  height: 32px;
+  background: #0b0f14;
   border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 12px;
-  gap: 10px;
+  padding: 0 10px;
+  gap: 8px;
+}
+
+.explorer-actions {
+  display: flex;
+  gap: 4px;
+}
+
+#recentSelect {
+  max-width: 260px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
 }
 
 .titlebar-left, .titlebar-right {

@@ -44,6 +44,8 @@ class RaviConfig:
     models_dir: str = str(DEFAULT_CONFIG_DIR / "models")
     n_gpu_layers: int = -1
     n_ctx: int = 8192
+    last_workspace: str = ""
+    recent_workspaces: list[str] = field(default_factory=list)
     connectors: dict[str, bool] = field(default_factory=default_connectors)
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
 
@@ -60,6 +62,9 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
     mcp_servers = raw.get("mcp_servers", [])
     if not isinstance(mcp_servers, list):
         mcp_servers = []
+    recent = raw.get("recent_workspaces", [])
+    if not isinstance(recent, list):
+        recent = []
     return RaviConfig(
         ollama_url=raw.get("ollama_url", RaviConfig.ollama_url),
         ollama_model=raw.get("ollama_model", RaviConfig.ollama_model),
@@ -68,6 +73,8 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
         models_dir=raw.get("models_dir", RaviConfig().models_dir),
         n_gpu_layers=int(raw.get("n_gpu_layers", -1)),
         n_ctx=int(raw.get("n_ctx", 8192)),
+        last_workspace=str(raw.get("last_workspace", "")),
+        recent_workspaces=[str(p) for p in recent],
         connectors=connectors,
         mcp_servers=mcp_servers,
     )

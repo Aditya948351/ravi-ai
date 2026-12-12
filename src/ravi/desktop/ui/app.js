@@ -4,13 +4,14 @@ const els = {
   toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
   toggleTerminalBtn: document.getElementById("toggleTerminalBtn"),
   toggleAiBtn: document.getElementById("toggleAiBtn"),
-  workspacePath: document.getElementById("workspacePath"),
+  recentSelect: document.getElementById("recentSelect"),
   browseBtn: document.getElementById("browseBtn"),
   netStatus: document.getElementById("netStatus"),
   ollamaStatus: document.getElementById("ollamaStatus"),
   modelSelect: document.getElementById("modelSelect"),
   refreshBtn: document.getElementById("refreshBtn"),
   fileList: document.getElementById("fileList"),
+  newFolderBtn: document.getElementById("newFolderBtn"),
   newFileBtn: document.getElementById("newFileBtn"),
   searchInput: document.getElementById("searchInput"),
   searchBtn: document.getElementById("searchBtn"),
@@ -214,8 +215,16 @@ function renderConnectors(connectors, mcpServers) {
   }
 }
 
-function buildTree(paths) {
+function buildTree(paths, folders = []) {
   const root = { dirs: {}, files: [] };
+  for (const folder of folders) {
+    const parts = folder.split("/");
+    let node = root;
+    for (const d of parts) {
+      if (!node.dirs[d]) node.dirs[d] = { dirs: {}, files: [] };
+      node = node.dirs[d];
+    }
+  }
   for (const rel of paths) {
     const parts = rel.split("/");
     let node = root;
@@ -287,9 +296,19 @@ async function refreshState() {
   if (!api()) return;
   const state = await api().get_state();
 
-  els.workspacePath.textContent = state.workspace;
+  const recents = new Set([state.workspace, ...(state.recent_workspaces || [])]);
+  els.recentSelect.innerHTML = "";
+  for (const ws of recents) {
+    if (!ws) continue;
+    const opt = document.createElement("option");
+    opt.value = ws;
+    opt.textContent = ws;
+    opt.selected = ws === state.workspace;
+    els.recentSelect.appendChild(opt);
+  }
+
   els.fileList.innerHTML = "";
-  renderTreeNode(buildTree(state.files), els.fileList);
+  renderTreeNode(buildTree(state.files, state.folders || []), els.fileList);
 
   if (activePath && openTabs.has(activePath) && !openTabs.get(activePath).dirty) {
     const res = await api().read_raw_file(activePath);
@@ -427,12 +446,31 @@ els.codeEditor.addEventListener("keydown", (e) => {
 });
 
 els.saveBtn.addEventListener("click", saveActiveFile);
+els.newFolderBtn.addEventListener("click", async () => {
+  const rel = window.prompt("New folder path (e.g. src/components):");
+  if (!rel || !api()) return;
+  await api().create_folder(rel.trim());
+  await refreshState();
+});
 els.newFileBtn.addEventListener("click", async () => {
   const rel = window.prompt("New file path (e.g. index.html or src/app.py):");
   if (!rel || !api()) return;
   await api().save_file(rel.trim(), "");
   await refreshState();
   await openFile(rel.trim());
+});
+
+els.recentSelect.addEventListener("change", async () => {
+  if (!api()) return;
+  const res = await api().switch_workspace(els.recentSelect.value);
+  if (res.ok) {
+    openTabs.clear();
+    activePath = null;
+    els.codeEditor.value = "";
+    renderTabs();
+    updateGutter();
+    await refreshState();
+  }
 });
 
 els.searchBtn.addEventListener("click", async () => {

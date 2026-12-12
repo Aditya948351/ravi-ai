@@ -6,7 +6,7 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from ravi.code.tools import list_project_files, read_file_snippet, search_text
+from ravi.code.tools import IGNORED_DIRS, list_project_files, read_file_snippet, search_text
 from ravi.config import RaviConfig, load_config, save_config
 from ravi.connectors.registry import (
     add_mcp_server as reg_add_mcp,
@@ -72,12 +72,32 @@ class DesktopAPI:
             },
         }
 
+    def _record_workspace(self, path: Path) -> None:
+        resolved = str(path.resolve())
+        self.config.last_workspace = resolved
+        recent = [p for p in self.config.recent_workspaces if p != resolved]
+        self.config.recent_workspaces = [resolved, *recent][:8]
+        save_config(self.config)
+
+    def _list_folders(self) -> list[str]:
+        folders: list[str] = []
+        for path in sorted(self.workspace.rglob("*")):
+            if any(part in IGNORED_DIRS for part in path.parts):
+                continue
+            if path.is_dir():
+                folders.append(path.relative_to(self.workspace).as_posix())
+                if len(folders) >= 100:
+                    break
+        return folders
+
     def get_state(self) -> dict[str, Any]:
-        """Return workspace files, live status, connectors, and MCP servers."""
+        """Return workspace files, folders, recent projects, live status, and MCPs."""
         live = self.get_live_status()
         return {
             "workspace": str(self.workspace),
+            "recent_workspaces": self.config.recent_workspaces,
             "files": list_project_files(self.workspace, max_files=250),
+            "folders": self._list_folders(),
             "selected_model": self.config.ollama_model,
             "internet_online": live["internet_online"],
             "ollama": live["ollama"],
@@ -113,7 +133,26 @@ class DesktopAPI:
             if picked:
                 self.workspace = Path(picked[0]).resolve()
                 self.chat_history.clear()
+                self._record_workspace(self.workspace)
         return {"workspace": str(self.workspace)}
+
+    def switch_workspace(self, folder_path: str) -> dict[str, Any]:
+        """Switch active workspace to a remembered recent folder."""
+        target = Path(folder_path).resolve()
+        if not target.is_dir():
+            return {"ok": False, "error": f"Folder not found: {folder_path}"}
+        self.workspace = target
+        self.chat_history.clear()
+        self._record_workspace(self.workspace)
+        return {"ok": True, "workspace": str(self.workspace)}
+
+    def create_folder(self, rel_path: str) -> dict[str, Any]:
+        """Create a new folder inside the active workspace."""
+        target = self._safe_path(rel_path.strip())
+        if target is None:
+            return {"ok": False, "error": "Access denied: path outside workspace."}
+        target.mkdir(parents=True, exist_ok=True)
+        return {"ok": True, "path": rel_path.strip()}
 
     def read_file(self, rel_path: str) -> dict[str, str]:
         """Read a workspace file snippet (numbered) for quick inspection."""
@@ -261,9 +300,15 @@ def launch_desktop(workspace: Path | None = None, config: RaviConfig | None = No
     import webview
 
     cfg = config or load_config()
-    root = (workspace or Path.cwd()).resolve()
+    if workspace is not None:
+        root = workspace.resolve()
+    elif cfg.last_workspace and Path(cfg.last_workspace).is_dir():
+        root = Path(cfg.last_workspace).resolve()
+    else:
+        root = Path.cwd().resolve()
     ensure_ollama_running(OllamaClient(base_url=cfg.ollama_url), project_root=root)
     api = DesktopAPI(workspace=root, config=cfg)
+    api._record_workspace(root)
     window = webview.create_window(
         title="RAVI — Local Code Editor (Qwen + Ollama)",
         url=UI_INDEX.as_uri(),

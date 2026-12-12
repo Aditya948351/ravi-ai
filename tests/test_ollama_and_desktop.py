@@ -137,3 +137,20 @@ def test_desktop_api_live_status_and_chat_history(tmp_path: Path, monkeypatch) -
 
     out = execute_coding_tool(tmp_path, "github_list_repos", {})
     assert isinstance(out, str)
+
+
+def test_desktop_api_create_folder_and_recent_workspaces(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("ravi.desktop.app.save_config", lambda cfg: tmp_path / "cfg.json")
+    proj_a = tmp_path / "proj_a"
+    proj_b = tmp_path / "proj_b"
+    proj_a.mkdir()
+    proj_b.mkdir()
+
+    api = DesktopAPI(workspace=proj_a, config=RaviConfig())
+    assert api.create_folder("src/components")["ok"] is True
+    assert (proj_a / "src" / "components").is_dir()
+    assert "src/components" in api.get_state()["folders"]
+
+    switched = api.switch_workspace(str(proj_b))
+    assert switched["ok"] is True
+    assert str(proj_b.resolve()) in api.get_state()["recent_workspaces"]

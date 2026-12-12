@@ -158,7 +158,7 @@ def _cmd_app(config: RaviConfig) -> int:
     except ImportError as exc:
         print(f'Desktop dependencies missing ({exc}). Run: pip install -e ".[desktop]"')
         return 1
-    launch_desktop(workspace=Path.cwd(), config=config)
+    launch_desktop(workspace=None, config=config)
     return 0
 
 
