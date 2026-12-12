@@ -7,7 +7,7 @@ from typing import Any
 
 from ravi.code.tools import list_project_files, read_file_snippet
 from ravi.config import RaviConfig, load_config, save_config
-from ravi.core.ollama import OllamaClient, run_coding_agent
+from ravi.core.ollama import OllamaClient, ensure_ollama_running, run_coding_agent
 from ravi.shell.runner import run_shell_command
 
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -113,6 +113,7 @@ def launch_desktop(workspace: Path | None = None, config: RaviConfig | None = No
 
     cfg = config or load_config()
     root = (workspace or Path.cwd()).resolve()
+    ensure_ollama_running(OllamaClient(base_url=cfg.ollama_url), project_root=root)
     api = DesktopAPI(workspace=root, config=cfg)
     window = webview.create_window(
         title="RAVI — Local Coding Desktop (Qwen + Ollama)",

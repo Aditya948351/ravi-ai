@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -92,6 +96,53 @@ class OllamaClient:
             },
         )
         return data.get("message", {}).get("content", "").strip()
+
+
+def find_local_ollama_exe(project_root: Path | None = None) -> Path | None:
+    """Locate project-local portable ollama.exe or fallback to PATH."""
+    roots = [project_root, Path.cwd()]
+    for root in roots:
+        if root is None:
+            continue
+        candidate = root / "runtime" / "ollama" / "ollama.exe"
+        if candidate.is_file():
+            return candidate
+    system_exe = shutil.which("ollama")
+    return Path(system_exe) if system_exe else None
+
+
+def ensure_ollama_running(
+    client: OllamaClient, project_root: Path | None = None, wait_seconds: float = 5.0
+) -> bool:
+    """Start project-local Ollama in the background if not already reachable."""
+    if client.status().running:
+        return True
+
+    exe = find_local_ollama_exe(project_root)
+    if exe is None:
+        return False
+
+    env = os.environ.copy()
+    if project_root is not None:
+        models_dir = project_root / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        env.setdefault("OLLAMA_MODELS", str(models_dir))
+
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [str(exe), "serve"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+    )
+
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
+        if client.status().running:
+            return True
+        time.sleep(0.25)
+    return client.status().running
 
 
 def _safe_resolve(workspace: Path, rel_path: str) -> Path:

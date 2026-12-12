@@ -10,7 +10,7 @@ from ravi import __version__
 from ravi.config import PRESET_MODELS, RaviConfig, load_config, save_config
 from ravi.connectors.registry import list_connectors, set_connector
 from ravi.core.engine import LocalEngine, runtime_capabilities
-from ravi.core.ollama import OllamaClient, run_coding_agent
+from ravi.core.ollama import OllamaClient, ensure_ollama_running, run_coding_agent
 
 SUBCOMMANDS = {"status", "model", "connect", "app"}
 
@@ -121,6 +121,7 @@ def _cmd_prompt(prompt_words: list[str], config: RaviConfig) -> int:
         return 0
 
     ollama = OllamaClient(base_url=config.ollama_url)
+    ensure_ollama_running(ollama, project_root=Path.cwd())
     ollama_status = ollama.status()
     if ollama_status.running:
         def _log(kind: str, msg: str) -> None:

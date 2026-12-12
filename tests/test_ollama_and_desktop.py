@@ -3,7 +3,12 @@
 from pathlib import Path
 
 from ravi.config import RaviConfig
-from ravi.core.ollama import execute_coding_tool, parse_tool_call, run_coding_agent
+from ravi.core.ollama import (
+    execute_coding_tool,
+    find_local_ollama_exe,
+    parse_tool_call,
+    run_coding_agent,
+)
 from ravi.desktop.app import UI_INDEX, DesktopAPI
 
 
@@ -72,3 +77,10 @@ def test_desktop_api_reads_workspace_files(tmp_path: Path) -> None:
     assert state["files"] == ["main.py"]
     assert "print('ravi')" in api.read_file("main.py")["content"]
     assert "Access denied" in api.read_file("../outside.txt")["content"]
+
+
+def test_find_local_ollama_exe_prefers_project_runtime(tmp_path: Path) -> None:
+    exe = tmp_path / "runtime" / "ollama" / "ollama.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    assert find_local_ollama_exe(tmp_path) == exe

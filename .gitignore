@@ -10,8 +10,9 @@ dist/
 venv/
 env/
 
-# RAVI local state & downloaded model weights
+# RAVI local state, portable runtime & downloaded model weights
 .ravi/
+runtime/
 models/
 *.gguf
 *.bin
