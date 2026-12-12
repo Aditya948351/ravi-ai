@@ -352,12 +352,12 @@ async function refreshState() {
   renderConnectors(state.connectors, state.mcp_servers);
 
   els.routingMode.value = state.routing_mode || "local";
-  els.cloudProvider.value = state.cloud_provider || "sarvam";
-  els.cloudBaseUrl.value = state.cloud_base_url || "https://api.sarvam.ai/v1";
-  els.cloudModel.value = state.cloud_model || "sarvam-m";
+  els.cloudProvider.value = state.cloud_provider || "remote_gpu";
+  els.cloudBaseUrl.value = state.cloud_base_url || "http://127.0.0.1:11434/v1";
+  els.cloudModel.value = state.cloud_model || "qwen2.5-coder:7b";
   els.cloudApiKey.placeholder = state.cloud_key_saved
     ? "API Key saved (leave blank to keep)"
-    : "Paste Sarvam / API Key...";
+    : "API Key (optional for Remote GPU)";
   els.fullPcAccess.checked = Boolean(state.full_pc_access);
 }
 
@@ -539,9 +539,15 @@ els.mcpForm.addEventListener("submit", async (e) => {
 });
 
 els.cloudProvider.addEventListener("change", () => {
-  if (els.cloudProvider.value === "sarvam") {
-    els.cloudBaseUrl.value = "https://api.sarvam.ai/v1";
-    els.cloudModel.value = "sarvam-m";
+  const presets = {
+    remote_gpu: ["http://127.0.0.1:11434/v1", "qwen2.5-coder:7b"],
+    groq: ["https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"],
+    openrouter: ["https://openrouter.ai/api/v1", "qwen/qwen-2.5-coder-32b-instruct:free"],
+  };
+  const hit = presets[els.cloudProvider.value];
+  if (hit) {
+    els.cloudBaseUrl.value = hit[0];
+    els.cloudModel.value = hit[1];
   }
 });
 

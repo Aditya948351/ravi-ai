@@ -283,11 +283,11 @@ class DesktopAPI:
         cloud_model: str,
         api_key: str = "",
     ) -> dict[str, Any]:
-        """Save hybrid routing mode, Sarvam/custom provider settings, and optional API key."""
+        """Save hybrid routing mode, remote GPU / free cloud provider settings, and optional key."""
         self.config.routing_mode = routing_mode.strip() or "local"
-        self.config.cloud_provider = provider.strip() or "sarvam"
-        self.config.cloud_base_url = base_url.strip() or "https://api.sarvam.ai/v1"
-        self.config.cloud_model = cloud_model.strip() or "sarvam-m"
+        self.config.cloud_provider = provider.strip() or "remote_gpu"
+        self.config.cloud_base_url = base_url.strip() or "http://127.0.0.1:11434/v1"
+        self.config.cloud_model = cloud_model.strip() or "qwen2.5-coder:7b"
         if api_key.strip():
             save_cloud_api_key(api_key.strip())
         save_config(self.config)
@@ -335,9 +335,12 @@ class DesktopAPI:
             events.append({"kind": kind, "message": message})
 
         api_key = load_cloud_api_key()
+        use_remote = self.config.routing_mode != "local" and bool(
+            api_key or (self.config.cloud_provider == "remote_gpu" and self.config.cloud_base_url)
+        )
         cloud_client = (
             CloudLLMClient(base_url=self.config.cloud_base_url, api_key=api_key)
-            if api_key and self.config.routing_mode != "local"
+            if use_remote
             else None
         )
 

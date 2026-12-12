@@ -14,15 +14,25 @@ from ravi.config import DEFAULT_CONFIG_DIR
 RAVI_TOKENS_PATH = DEFAULT_CONFIG_DIR / "tokens.json"
 
 CLOUD_PRESETS: dict[str, dict[str, str]] = {
-    "sarvam": {
-        "base_url": "https://api.sarvam.ai/v1",
-        "model": "sarvam-m",
-        "label": "Sarvam AI (sarvam-m)",
+    "remote_gpu": {
+        "base_url": "http://127.0.0.1:11434/v1",
+        "model": "qwen2.5-coder:7b",
+        "label": "Remote GPU / T4 Ollama (/v1, no key needed)",
+    },
+    "groq": {
+        "base_url": "https://api.groq.com/openai/v1",
+        "model": "llama-3.3-70b-versatile",
+        "label": "Groq Free Tier",
+    },
+    "openrouter": {
+        "base_url": "https://openrouter.ai/api/v1",
+        "model": "qwen/qwen-2.5-coder-32b-instruct:free",
+        "label": "OpenRouter (:free models)",
     },
     "custom": {
-        "base_url": "https://api.openai.com/v1",
-        "model": "gpt-4o-mini",
-        "label": "Custom OpenAI-Compatible",
+        "base_url": "",
+        "model": "",
+        "label": "Custom Endpoint",
     },
 }
 
@@ -83,12 +93,12 @@ class CloudLLMClient:
         if tools:
             payload["tools"] = tools
 
-        headers = {
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-            "api-subscription-key": self.api_key,
             "User-Agent": "ravi-ai",
         }
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(
             url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
         )

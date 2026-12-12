@@ -77,22 +77,24 @@
             <button type="submit" class="primary-btn full-btn">+ Connect MCP</button>
           </form>
 
-          <div class="side-subheader">HYBRID AI & DESKTOP ACCESS</div>
+          <div class="side-subheader">REMOTE GPU / FREE CLOUD & PC ACCESS</div>
           <form id="cloudForm" class="mcp-form">
             <select id="routingMode" title="Model Routing">
-              <option value="local">100% Local Ollama (0 credits)</option>
-              <option value="cloud_fallback">Sarvam/API + Local Fallback (Saves credits)</option>
-              <option value="race">Fastest First (Race Local vs API)</option>
+              <option value="local">100% Local Ollama (Offline)</option>
+              <option value="cloud_fallback">Remote/Cloud + Local Fallback</option>
+              <option value="race">Fastest First (Race Local vs Cloud)</option>
             </select>
             <select id="cloudProvider">
-              <option value="sarvam">Sarvam AI (sarvam-m)</option>
-              <option value="custom">Custom OpenAI-Compatible</option>
+              <option value="remote_gpu">Remote GPU / T4 Ollama (no key)</option>
+              <option value="groq">Groq Free Tier</option>
+              <option value="openrouter">OpenRouter (:free models)</option>
+              <option value="custom">Custom Endpoint</option>
             </select>
-            <input id="cloudBaseUrl" type="text" placeholder="Base URL (https://api.sarvam.ai/v1)" />
-            <input id="cloudModel" type="text" placeholder="Model (sarvam-m)" />
-            <input id="cloudApiKey" type="password" placeholder="API Key (stored locally)" />
+            <input id="cloudBaseUrl" type="text" placeholder="Endpoint URL (e.g. https://...trycloudflare.com/v1)" />
+            <input id="cloudModel" type="text" placeholder="Model (e.g. qwen2.5-coder:7b)" />
+            <input id="cloudApiKey" type="password" placeholder="API Key (optional for Remote GPU)" />
             <div class="mcp-actions">
-              <button type="submit" class="primary-btn full-btn">Save AI Key</button>
+              <button type="submit" class="primary-btn full-btn">Save AI Setup</button>
               <button type="button" id="clearCloudKeyBtn" class="tb-btn">Clear</button>
             </div>
             <label class="mcp-desc" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
