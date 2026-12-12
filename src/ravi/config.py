@@ -25,9 +25,9 @@ PRESET_MODELS: dict[str, dict[str, str]] = {
 
 
 def default_connectors() -> dict[str, bool]:
-    """Return default connector states (offline-first, no API keys)."""
+    """Return default connector states (all disconnected until authorized)."""
     return {
-        "huggingface": True,
+        "huggingface": False,
         "github": False,
         "firebase-mcp": False,
     }

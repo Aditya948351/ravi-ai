@@ -150,7 +150,10 @@ class DesktopAPI:
 
     def authorize_connector(self, name: str) -> dict[str, Any]:
         """Start the interactive browser/CLI authorization flow for a connector."""
-        return start_connector_auth(name)
+        res = start_connector_auth(name, config=self.config)
+        if res.get("mode") == "connected":
+            save_config(self.config)
+        return res
 
     def save_connector_token(self, name: str, token: str) -> dict[str, Any]:
         """Save a token for Hugging Face or GitHub and persist config."""

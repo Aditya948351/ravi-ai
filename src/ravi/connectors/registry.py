@@ -102,16 +102,17 @@ def get_connector_auth(name: str, config: RaviConfig) -> tuple[bool, str]:
 
 
 def list_connectors(config: RaviConfig) -> list[ConnectorInfo]:
-    """Return status info and real authentication state for all connectors."""
+    """Return status info and RAVI-authorized state for all connectors."""
     items: list[ConnectorInfo] = []
     for name, desc in SUPPORTED_CONNECTORS.items():
-        authed, account = get_connector_auth(name, config)
+        has_creds, account = get_connector_auth(name, config)
+        connected = bool(config.connectors.get(name, False)) and has_creds
         items.append(
             ConnectorInfo(
                 name=name,
-                enabled=authed,
-                authenticated=authed,
-                account=account,
+                enabled=connected,
+                authenticated=connected,
+                account=account if connected else "",
                 description=desc,
                 cli_available=_check_cli_available(name),
             )
@@ -128,9 +129,19 @@ def set_connector(config: RaviConfig, name: str, enabled: bool) -> None:
     config.connectors[normalized] = enabled
 
 
-def start_connector_auth(name: str) -> dict[str, Any]:
+def start_connector_auth(name: str, config: RaviConfig | None = None) -> dict[str, Any]:
     """Launch a beginner-friendly interactive authorization flow for a connector."""
     normalized = name.strip().lower()
+    if config is not None:
+        has_creds, account = get_connector_auth(normalized, config)
+        if has_creds:
+            config.connectors[normalized] = True
+            return {
+                "ok": True,
+                "mode": "connected",
+                "message": f"Connected ({account}).",
+            }
+
     if normalized == "github":
         if shutil.which("gh"):
             subprocess.Popen(

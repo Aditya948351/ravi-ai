@@ -157,7 +157,9 @@ function renderConnectors(connectors, mcpServers) {
       }
       const res = await api().authorize_connector(c.name);
       msgEl.textContent = res.message || "";
-      if (res.mode === "token_prompt") {
+      if (res.mode === "connected") {
+        await refreshState();
+      } else if (res.mode === "token_prompt") {
         tokenBox.style.display = "flex";
       }
     };

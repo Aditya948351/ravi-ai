@@ -16,7 +16,7 @@ from ravi.connectors.registry import (
 def test_load_config_defaults_when_missing(tmp_path: Path) -> None:
     cfg = load_config(tmp_path / "missing.json")
     assert cfg.model_repo == PRESET_MODELS["qwen2.5-coder-7b"]["repo"]
-    assert cfg.connectors["huggingface"] is True
+    assert cfg.connectors["huggingface"] is False
     assert cfg.connectors["github"] is False
     assert cfg.connectors["firebase-mcp"] is False
 
