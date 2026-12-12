@@ -47,6 +47,11 @@ class RaviConfig:
     last_workspace: str = ""
     recent_workspaces: list[str] = field(default_factory=list)
     workspace_models: dict[str, str] = field(default_factory=dict)
+    routing_mode: str = "local"
+    cloud_provider: str = "sarvam"
+    cloud_base_url: str = "https://api.sarvam.ai/v1"
+    cloud_model: str = "sarvam-m"
+    full_pc_access: bool = False
     connectors: dict[str, bool] = field(default_factory=default_connectors)
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
 
@@ -80,6 +85,11 @@ def load_config(config_path: Path | None = None) -> RaviConfig:
         last_workspace=str(raw.get("last_workspace", "")),
         recent_workspaces=[str(p) for p in recent],
         workspace_models={str(k): str(v) for k, v in ws_models.items()},
+        routing_mode=str(raw.get("routing_mode", "local")),
+        cloud_provider=str(raw.get("cloud_provider", "sarvam")),
+        cloud_base_url=str(raw.get("cloud_base_url", "https://api.sarvam.ai/v1")),
+        cloud_model=str(raw.get("cloud_model", "sarvam-m")),
+        full_pc_access=bool(raw.get("full_pc_access", False)),
         connectors=connectors,
         mcp_servers=mcp_servers,
     )

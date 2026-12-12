@@ -23,6 +23,14 @@ const els = {
   mcpTransport: document.getElementById("mcpTransport"),
   mcpTarget: document.getElementById("mcpTarget"),
   mcpArgs: document.getElementById("mcpArgs"),
+  cloudForm: document.getElementById("cloudForm"),
+  routingMode: document.getElementById("routingMode"),
+  cloudProvider: document.getElementById("cloudProvider"),
+  cloudBaseUrl: document.getElementById("cloudBaseUrl"),
+  cloudModel: document.getElementById("cloudModel"),
+  cloudApiKey: document.getElementById("cloudApiKey"),
+  clearCloudKeyBtn: document.getElementById("clearCloudKeyBtn"),
+  fullPcAccess: document.getElementById("fullPcAccess"),
   tabsList: document.getElementById("tabsList"),
   saveBtn: document.getElementById("saveBtn"),
   lineGutter: document.getElementById("lineGutter"),
@@ -342,6 +350,15 @@ async function refreshState() {
   }
 
   renderConnectors(state.connectors, state.mcp_servers);
+
+  els.routingMode.value = state.routing_mode || "local";
+  els.cloudProvider.value = state.cloud_provider || "sarvam";
+  els.cloudBaseUrl.value = state.cloud_base_url || "https://api.sarvam.ai/v1";
+  els.cloudModel.value = state.cloud_model || "sarvam-m";
+  els.cloudApiKey.placeholder = state.cloud_key_saved
+    ? "API Key saved (leave blank to keep)"
+    : "Paste Sarvam / API Key...";
+  els.fullPcAccess.checked = Boolean(state.full_pc_access);
 }
 
 function appendMessage(role, text) {
@@ -519,6 +536,38 @@ els.mcpForm.addEventListener("submit", async (e) => {
   );
   els.mcpForm.reset();
   await refreshState();
+});
+
+els.cloudProvider.addEventListener("change", () => {
+  if (els.cloudProvider.value === "sarvam") {
+    els.cloudBaseUrl.value = "https://api.sarvam.ai/v1";
+    els.cloudModel.value = "sarvam-m";
+  }
+});
+
+els.cloudForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!api()) return;
+  await api().save_cloud_settings(
+    els.routingMode.value,
+    els.cloudProvider.value,
+    els.cloudBaseUrl.value,
+    els.cloudModel.value,
+    els.cloudApiKey.value
+  );
+  els.cloudApiKey.value = "";
+  await refreshState();
+});
+
+els.clearCloudKeyBtn.addEventListener("click", async () => {
+  if (!api()) return;
+  await api().clear_cloud_key();
+  await refreshState();
+});
+
+els.fullPcAccess.addEventListener("change", async () => {
+  if (!api()) return;
+  await api().set_full_pc_access(els.fullPcAccess.checked);
 });
 
 els.sendBtn.addEventListener("click", sendPrompt);

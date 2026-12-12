@@ -34,6 +34,12 @@ from ravi.connectors.registry import (
 from ravi.connectors.registry import (
     toggle_mcp_server as reg_toggle_mcp,
 )
+from ravi.core.cloud import (
+    CLOUD_PRESETS,
+    CloudLLMClient,
+    load_cloud_api_key,
+    save_cloud_api_key,
+)
 from ravi.core.ollama import (
     OllamaClient,
     check_internet_online,
@@ -100,6 +106,13 @@ class DesktopAPI:
             "files": list_project_files(self.workspace, max_files=250),
             "folders": list_project_dirs(self.workspace, max_dirs=100),
             "selected_model": self._active_model(),
+            "routing_mode": self.config.routing_mode,
+            "cloud_provider": self.config.cloud_provider,
+            "cloud_base_url": self.config.cloud_base_url,
+            "cloud_model": self.config.cloud_model,
+            "cloud_key_saved": bool(load_cloud_api_key()),
+            "cloud_presets": CLOUD_PRESETS,
+            "full_pc_access": self.config.full_pc_access,
             "internet_online": live["internet_online"],
             "ollama": live["ollama"],
             "connectors": [
@@ -262,6 +275,37 @@ class DesktopAPI:
             "stderr": res.stderr,
         }
 
+    def save_cloud_settings(
+        self,
+        routing_mode: str,
+        provider: str,
+        base_url: str,
+        cloud_model: str,
+        api_key: str = "",
+    ) -> dict[str, Any]:
+        """Save hybrid routing mode, Sarvam/custom provider settings, and optional API key."""
+        self.config.routing_mode = routing_mode.strip() or "local"
+        self.config.cloud_provider = provider.strip() or "sarvam"
+        self.config.cloud_base_url = base_url.strip() or "https://api.sarvam.ai/v1"
+        self.config.cloud_model = cloud_model.strip() or "sarvam-m"
+        if api_key.strip():
+            save_cloud_api_key(api_key.strip())
+        save_config(self.config)
+        return {"ok": True, "cloud_key_saved": bool(load_cloud_api_key())}
+
+    def clear_cloud_key(self) -> dict[str, Any]:
+        """Remove saved cloud API key and reset routing to local."""
+        save_cloud_api_key("")
+        self.config.routing_mode = "local"
+        save_config(self.config)
+        return {"ok": True}
+
+    def set_full_pc_access(self, enabled: bool) -> dict[str, bool]:
+        """Toggle full PC path access for desktop assistant tasks."""
+        self.config.full_pc_access = bool(enabled)
+        save_config(self.config)
+        return {"full_pc_access": self.config.full_pc_access}
+
     def stop_prompt(self) -> dict[str, bool]:
         """Request cancellation of the currently running prompt."""
         self._cancel_event.set()
@@ -290,6 +334,13 @@ class DesktopAPI:
         def _collect(kind: str, message: str) -> None:
             events.append({"kind": kind, "message": message})
 
+        api_key = load_cloud_api_key()
+        cloud_client = (
+            CloudLLMClient(base_url=self.config.cloud_base_url, api_key=api_key)
+            if api_key and self.config.routing_mode != "local"
+            else None
+        )
+
         reply = run_coding_agent(
             client=self.ollama,
             model=chosen_model,
@@ -298,6 +349,10 @@ class DesktopAPI:
             on_event=_collect,
             history=self.chat_history,
             cancel_event=self._cancel_event,
+            cloud_client=cloud_client,
+            cloud_model=self.config.cloud_model,
+            routing_mode=self.config.routing_mode,
+            full_pc_access=self.config.full_pc_access,
         )
         self.chat_history.append({"role": "user", "content": prompt})
         self.chat_history.append({"role": "assistant", "content": reply})

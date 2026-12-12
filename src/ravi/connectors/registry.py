@@ -114,13 +114,13 @@ def get_github_token() -> str:
     return ""
 
 
-def list_github_repos(limit: int = 20) -> str:
-    """List repositories for the authenticated GitHub user."""
+def list_github_repos(limit: int = 30, query: str = "") -> str:
+    """List or search repositories for the authenticated GitHub user."""
     token = get_github_token()
     if not token:
         return "GitHub is not connected. Click Authorize on GitHub in MCP & Connectors."
     req = urllib.request.Request(
-        f"https://api.github.com/user/repos?sort=updated&per_page={limit}",
+        f"https://api.github.com/user/repos?sort=updated&per_page={limit}&affiliation=owner,collaborator,organization_member",
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
@@ -130,8 +130,16 @@ def list_github_repos(limit: int = 20) -> str:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             repos = json.loads(resp.read().decode("utf-8"))
+        if query.strip():
+            needle = query.strip().lower()
+            repos = [
+                r
+                for r in repos
+                if needle in str(r.get("full_name", "")).lower()
+                or needle in str(r.get("name", "")).lower()
+            ]
         if not repos:
-            return "No repositories found."
+            return f"No repositories found matching '{query}'." if query else "No repositories found."
         return "\n".join(
             f"- {r.get('full_name')} ({'private' if r.get('private') else 'public'}) — {r.get('html_url')}"
             for r in repos

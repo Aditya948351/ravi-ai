@@ -19,20 +19,25 @@ from typing import Any
 
 from ravi.code.tools import list_project_files, read_file_snippet, search_text
 from ravi.connectors.registry import list_firebase_projects, list_github_repos
+from ravi.core.cloud import (
+    CloudCreditExhaustedError,
+    CloudLLMClient,
+    race_chat_turns,
+    resolve_user_path,
+)
 from ravi.shell.runner import run_shell_command
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 
-CODING_SYSTEM_PROMPT = """You are RAVI (Reasoning Assistant for Virtual Intelligence), a local-first coding and general assistant powered by Qwen via Ollama.
+CODING_SYSTEM_PROMPT = """You are RAVI (Reasoning Assistant for Virtual Intelligence), a local-first coding and desktop assistant.
 
 Rules:
-- For general questions or conversation that do not require inspecting or changing workspace files, reply directly in clear markdown without calling any tools.
-- For coding, file creation, cloning repos, or running commands, use the provided tools:
-  - `write_file` creates new files (and any missing parent directories automatically).
-  - `read_file` reads existing files before editing.
-  - `edit_file` makes surgical replacements in existing files.
-  - `run_command` executes shell commands (e.g. `git clone`, `mkdir`, `pytest`, `npm`).
-- After making code changes, verify them (e.g. read back or run tests) and summarize clearly.
+- For general questions that do not need tools, reply directly in clear markdown without calling any tools.
+- NEVER run `git init` or `git clone` unless the user explicitly asks you to initialize or clone a repo.
+- When asked about GitHub repositories (e.g. "is there a repo named X", "list my repos"), ALWAYS call `github_list_repos` (with optional `query`).
+- For workspace files, use `write_file`, `read_file`, `edit_file`, `list_files`, `search_code`.
+- For shell/system operations, use `run_command`.
+- After making code changes, summarize clearly and concisely.
 """
 
 OLLAMA_TOOLS: list[dict[str, Any]] = [
@@ -122,10 +127,13 @@ OLLAMA_TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "github_list_repos",
-            "description": "List the authenticated user's GitHub repositories (requires GitHub connector).",
+            "description": "List or search the authenticated user's GitHub repositories.",
             "parameters": {
                 "type": "object",
-                "properties": {"limit": {"type": "integer"}},
+                "properties": {
+                    "limit": {"type": "integer"},
+                    "query": {"type": "string", "description": "Optional repo name filter"},
+                },
             },
         },
     },
@@ -297,15 +305,27 @@ def _pick_arg(args: dict[str, Any], *keys: str) -> str:
     raise KeyError(keys[0])
 
 
-def execute_coding_tool(workspace: Path, tool_name: str, args: dict[str, Any]) -> str:
-    """Execute one local coding tool inside workspace and return text output."""
+def execute_coding_tool(
+    workspace: Path,
+    tool_name: str,
+    args: dict[str, Any],
+    full_pc_access: bool = False,
+) -> str:
+    """Execute one local coding tool inside workspace (or full PC) and return text output."""
     try:
-        return _execute_coding_tool_inner(workspace, tool_name, args)
+        return _execute_coding_tool_inner(
+            workspace, tool_name, args, full_pc_access=full_pc_access
+        )
     except (KeyError, ValueError, OSError) as exc:
         return f"Tool error ({tool_name}): {exc}"
 
 
-def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, Any]) -> str:
+def _execute_coding_tool_inner(
+    workspace: Path,
+    tool_name: str,
+    args: dict[str, Any],
+    full_pc_access: bool = False,
+) -> str:
     if tool_name == "list_files":
         max_files = int(args.get("max_files", 100))
         files = list_project_files(workspace, max_files=max_files)
@@ -313,7 +333,7 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
 
     if tool_name == "read_file":
         rel = _pick_arg(args, "path", "file", "filepath", "filename")
-        target = _safe_resolve(workspace, rel)
+        target = resolve_user_path(workspace, rel, full_pc_access=full_pc_access)
         if not target.is_file():
             return f"Error: file not found: {rel}"
         start = int(args.get("start_line", 1))
@@ -328,7 +348,7 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
 
     if tool_name == "edit_file":
         rel = _pick_arg(args, "path", "file", "filepath", "filename")
-        target = _safe_resolve(workspace, rel)
+        target = resolve_user_path(workspace, rel, full_pc_access=full_pc_access)
         if not target.is_file():
             return f"Error: file not found: {rel}"
         old = _pick_arg(args, "target", "old_text", "old")
@@ -342,7 +362,7 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
     if tool_name == "write_file":
         rel = _pick_arg(args, "path", "file", "filepath", "filename")
         content = _pick_arg(args, "content", "text", "code")
-        target = _safe_resolve(workspace, rel)
+        target = resolve_user_path(workspace, rel, full_pc_access=full_pc_access)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         return f"Wrote {rel}"
@@ -360,8 +380,9 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
         return "\n".join(parts)
 
     if tool_name == "github_list_repos":
-        limit = int(args.get("limit", 20))
-        return list_github_repos(limit=limit)
+        limit = int(args.get("limit", 30))
+        query = str(args.get("query", ""))
+        return list_github_repos(limit=limit, query=query)
 
     if tool_name == "firebase_list_projects":
         return list_firebase_projects()
@@ -425,8 +446,12 @@ def run_coding_agent(
     on_event: Callable[[str, str], None] | None = None,
     history: list[dict[str, Any]] | None = None,
     cancel_event: threading.Event | None = None,
+    cloud_client: CloudLLMClient | None = None,
+    cloud_model: str = "",
+    routing_mode: str = "local",
+    full_pc_access: bool = False,
 ) -> str:
-    """Run an iterative Qwen + Ollama coding loop with local file & test tools."""
+    """Run an iterative Qwen/Cloud coding loop with automatic local fallback."""
     files_preview = list_project_files(workspace, max_files=40)
     workspace_summary = "\n".join(f"- {f}" for f in files_preview) or "(empty)"
     messages: list[dict[str, Any]] = [
@@ -446,13 +471,47 @@ def run_coding_agent(
     )
 
     last_call: tuple[str, str] | None = None
+    use_cloud = cloud_client is not None and bool(cloud_model) and routing_mode != "local"
     for step in range(1, max_steps + 1):
         if cancel_event and cancel_event.is_set():
             return "Stopped by user."
         if on_event:
-            on_event("thinking", f"Step {step}/{max_steps}: asking {model}...")
+            label = cloud_model if (use_cloud and routing_mode == "cloud_fallback") else model
+            if use_cloud and routing_mode == "race":
+                label = f"{model} vs {cloud_model}"
+            on_event("thinking", f"Step {step}/{max_steps}: asking {label}...")
 
-        if hasattr(client, "chat_turn"):
+        reply = ""
+        native_calls: list[tuple[str, dict[str, Any]]] = []
+
+        if use_cloud and routing_mode == "race" and hasattr(client, "chat_turn"):
+            winner, reply, native_calls = race_chat_turns(
+                lambda: client.chat_turn(model=model, messages=messages, tools=OLLAMA_TOOLS),
+                lambda: cloud_client.chat_turn(  # type: ignore[union-attr]
+                    model=cloud_model, messages=messages, tools=OLLAMA_TOOLS
+                ),
+            )
+            if on_event:
+                on_event("thinking", f"Fastest response from: {winner}")
+        elif use_cloud and routing_mode == "cloud_fallback":
+            try:
+                reply, native_calls = cloud_client.chat_turn(  # type: ignore[union-attr]
+                    model=cloud_model, messages=messages, tools=OLLAMA_TOOLS
+                )
+            except (
+                CloudCreditExhaustedError,
+                urllib.error.URLError,
+                TimeoutError,
+                OSError,
+                RuntimeError,
+            ) as exc:
+                if on_event:
+                    on_event("thinking", f"Cloud fallback to local {model} ({exc})")
+                use_cloud = False
+                reply, native_calls = client.chat_turn(
+                    model=model, messages=messages, tools=OLLAMA_TOOLS
+                )
+        elif hasattr(client, "chat_turn"):
             reply, native_calls = client.chat_turn(
                 model=model, messages=messages, tools=OLLAMA_TOOLS
             )
@@ -484,7 +543,9 @@ def run_coding_agent(
             if on_event:
                 on_event("tool", f"{tool_name}({json.dumps(args)})")
 
-            tool_output = execute_coding_tool(workspace, tool_name, args)
+            tool_output = execute_coding_tool(
+                workspace, tool_name, args, full_pc_access=full_pc_access
+            )
             if on_event:
                 on_event("tool_result", tool_output[:800])
 

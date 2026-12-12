@@ -191,3 +191,36 @@ def test_run_coding_agent_stops_on_cancel_and_repeated_tool(tmp_path: Path) -> N
         prompt="loop",
     )
     assert "Stopped repeated tool call" in rep_out
+
+
+def test_cloud_fallback_to_local_and_full_pc_access(tmp_path: Path, monkeypatch) -> None:
+    from ravi.core.cloud import CloudCreditExhaustedError, race_chat_turns, resolve_user_path
+
+    class ExhaustedCloud:
+        def chat_turn(self, **kwargs):
+            raise CloudCreditExhaustedError("HTTP 402")
+
+    class LocalOK:
+        def chat_turn(self, **kwargs):
+            return "Handled locally after credit exhaustion.", []
+
+    reply = run_coding_agent(
+        client=LocalOK(),  # type: ignore[arg-type]
+        model="qwen2.5-coder:3b",
+        workspace=tmp_path,
+        prompt="fix bug",
+        cloud_client=ExhaustedCloud(),  # type: ignore[arg-type]
+        cloud_model="sarvam-m",
+        routing_mode="cloud_fallback",
+    )
+    assert reply == "Handled locally after credit exhaustion."
+
+    winner, r_content, _ = race_chat_turns(
+        lambda: ("local-win", []),
+        lambda: (_ for _ in ()).throw(RuntimeError("slow/offline")),
+    )
+    assert winner == "local"
+    assert r_content == "local-win"
+
+    outside = tmp_path.parent / "outside.txt"
+    assert resolve_user_path(tmp_path, str(outside), full_pc_access=True) == outside.resolve()
