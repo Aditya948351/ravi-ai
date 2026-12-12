@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# RAVI local state & downloaded model weights
+.ravi/
+models/
+*.gguf
+*.bin
+*.safetensors
+
+# Testing & linting
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Web / Firebase Hosting (Phase 2+)
+node_modules/
+web/dist/
+.firebase/
+firebase-debug.log

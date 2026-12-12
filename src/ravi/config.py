@@ -1,0 +1,71 @@
+"""Local configuration management for RAVI."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+DEFAULT_CONFIG_DIR = Path.home() / ".ravi"
+DEFAULT_CONFIG_PATH = DEFAULT_CONFIG_DIR / "config.json"
+
+PRESET_MODELS: dict[str, dict[str, str]] = {
+    "qwen2.5-coder-7b": {
+        "repo": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+        "file": "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+        "vram": "~4.7 GB (Q4_K_M) — Best accuracy for 6 GB VRAM",
+    },
+    "qwen2.5-coder-3b": {
+        "repo": "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
+        "file": "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        "vram": "~2.1 GB (Q4_K_M) — Fast with larger context",
+    },
+}
+
+
+def default_connectors() -> dict[str, bool]:
+    """Return default connector states (offline-first, no API keys)."""
+    return {
+        "huggingface": True,
+        "github": False,
+        "firebase-mcp": False,
+    }
+
+
+@dataclass
+class RaviConfig:
+    """Persisted local configuration for RAVI."""
+
+    model_repo: str = PRESET_MODELS["qwen2.5-coder-7b"]["repo"]
+    model_file: str = PRESET_MODELS["qwen2.5-coder-7b"]["file"]
+    models_dir: str = str(DEFAULT_CONFIG_DIR / "models")
+    n_gpu_layers: int = -1
+    n_ctx: int = 8192
+    connectors: dict[str, bool] = field(default_factory=default_connectors)
+
+
+def load_config(config_path: Path | None = None) -> RaviConfig:
+    """Load configuration from disk, returning defaults if none exists."""
+    path = config_path or DEFAULT_CONFIG_PATH
+    if not path.exists():
+        return RaviConfig()
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    connectors = default_connectors()
+    connectors.update(raw.get("connectors", {}))
+    return RaviConfig(
+        model_repo=raw.get("model_repo", RaviConfig.model_repo),
+        model_file=raw.get("model_file", RaviConfig.model_file),
+        models_dir=raw.get("models_dir", RaviConfig().models_dir),
+        n_gpu_layers=int(raw.get("n_gpu_layers", -1)),
+        n_ctx=int(raw.get("n_ctx", 8192)),
+        connectors=connectors,
+    )
+
+
+def save_config(config: RaviConfig, config_path: Path | None = None) -> Path:
+    """Persist configuration to disk and return the written path."""
+    path = config_path or DEFAULT_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(config), indent=2) + "\n", encoding="utf-8")
+    return path
