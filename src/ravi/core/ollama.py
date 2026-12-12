@@ -20,30 +20,104 @@ from ravi.shell.runner import run_shell_command
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 
-CODING_SYSTEM_PROMPT = """You are RAVI (Reasoning Assistant for Virtual Intelligence), a local-first coding assistant powered by Qwen via Ollama.
-You have tools to inspect, edit, and test the user's project.
-
-When you need to use a tool, respond ONLY with a single JSON object inside ```tool``` fences:
-```tool
-{"tool": "<tool_name>", "args": { ... }}
-```
-
-Available tools:
-1. list_files: {"max_files": 100}
-2. read_file: {"path": "relative/path.py", "start_line": 1, "end_line": 120}
-3. search_code: {"query": "symbol_or_text"}
-4. edit_file: {"path": "relative/path.py", "target": "exact old text", "replacement": "new text"}
-5. write_file: {"path": "relative/path.py", "content": "full file content"}
-6. run_command: {"command": "pytest -v"}
+CODING_SYSTEM_PROMPT = """You are RAVI (Reasoning Assistant for Virtual Intelligence), a local-first coding and general assistant powered by Qwen via Ollama.
 
 Rules:
-- Always read a file before editing it.
-- Keep edits minimal, surgical, and accurate.
-- After editing code, run tests or a check with run_command to verify.
-- Once done (or if you need no tools), reply directly to the user in clear markdown without ```tool``` fences.
+- For general questions or conversation that do not require inspecting or changing workspace files, reply directly in clear markdown without calling any tools.
+- For coding, file creation, cloning repos, or running commands, use the provided tools:
+  - `write_file` creates new files (and any missing parent directories automatically).
+  - `read_file` reads existing files before editing.
+  - `edit_file` makes surgical replacements in existing files.
+  - `run_command` executes shell commands (e.g. `git clone`, `mkdir`, `pytest`, `npm`).
+- After making code changes, verify them (e.g. read back or run tests) and summarize clearly.
 """
 
-TOOL_FENCE_RE = re.compile(r"```tool\s*(\{.*?\})\s*```", re.DOTALL)
+OLLAMA_TOOLS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List files in the current workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {"max_files": {"type": "integer"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read lines from a file in the workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer"},
+                    "end_line": {"type": "integer"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_code",
+            "description": "Search for a substring across workspace files.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Create or overwrite a file in the workspace (creates parent folders automatically).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Replace exact target text in an existing file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "replacement": {"type": "string"},
+                },
+                "required": ["path", "target", "replacement"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "Run a shell command in the workspace (e.g., git clone, pytest, npm).",
+            "parameters": {
+                "type": "object",
+                "properties": {"command": {"type": "string"}},
+                "required": ["command"],
+            },
+        },
+    },
+]
+
+TOOL_FENCE_RE = re.compile(r"```(?:tool|json)?\s*(\{.*\})\s*```", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -86,16 +160,40 @@ class OllamaClient:
 
     def chat(self, model: str, messages: list[dict[str, str]]) -> str:
         """Send a non-streaming chat completion request to Ollama."""
-        data = self._request(
-            "/api/chat",
-            payload={
-                "model": model,
-                "messages": messages,
-                "stream": False,
-                "options": {"temperature": 0.1},
-            },
-        )
-        return data.get("message", {}).get("content", "").strip()
+        content, _ = self.chat_turn(model=model, messages=messages)
+        return content
+
+    def chat_turn(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+        """Send a chat request and return (text_content, native_tool_calls)."""
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": 0.1},
+        }
+        if tools:
+            payload["tools"] = tools
+        data = self._request("/api/chat", payload=payload)
+        msg = data.get("message", {})
+        content = str(msg.get("content", "")).strip()
+        calls: list[tuple[str, dict[str, Any]]] = []
+        for raw_call in msg.get("tool_calls") or []:
+            fn = raw_call.get("function", {}) if isinstance(raw_call, dict) else {}
+            name = fn.get("name")
+            args = fn.get("arguments", {})
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except json.JSONDecodeError:
+                    args = {}
+            if isinstance(name, str) and isinstance(args, dict):
+                calls.append((name, args))
+        return content, calls
 
 
 PACKAGE_REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -230,18 +328,49 @@ def _execute_coding_tool_inner(workspace: Path, tool_name: str, args: dict[str, 
     return f"Error: unknown tool '{tool_name}'"
 
 
+def _extract_json_object(text: str) -> dict[str, Any] | None:
+    """Parse a JSON tool-call object from fenced or raw model output."""
+    match = TOOL_FENCE_RE.search(text)
+    candidates = [match.group(1)] if match else []
+    stripped = text.strip()
+    if stripped.startswith("{"):
+        candidates.append(stripped)
+
+    decoder = json.JSONDecoder()
+    for candidate in candidates:
+        try:
+            obj, _ = decoder.raw_decode(candidate.lstrip())
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
 def parse_tool_call(reply: str) -> tuple[str, dict[str, Any]] | None:
-    """Extract a ```tool { ... } ``` JSON call from model output if present."""
-    match = TOOL_FENCE_RE.search(reply)
-    if not match:
+    """Extract a tool call (tool/args, name/arguments, or flat JSON) from model output."""
+    payload = _extract_json_object(reply)
+    if payload is None:
         return None
-    try:
-        payload = json.loads(match.group(1))
-    except json.JSONDecodeError:
+
+    tool_name = payload.get("tool") or payload.get("name")
+    if not isinstance(tool_name, str):
         return None
-    tool_name = payload.get("tool")
-    args = payload.get("args", {})
-    if not isinstance(tool_name, str) or not isinstance(args, dict):
+
+    if "args" in payload:
+        args = payload["args"]
+    elif "arguments" in payload:
+        args = payload["arguments"]
+    else:
+        args = {k: v for k, v in payload.items() if k not in {"tool", "name"}}
+
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            return None
+
+    if not isinstance(args, dict):
         return None
     return tool_name, args
 
@@ -251,13 +380,13 @@ def run_coding_agent(
     model: str,
     workspace: Path,
     prompt: str,
-    max_steps: int = 6,
+    max_steps: int = 12,
     on_event: Callable[[str, str], None] | None = None,
 ) -> str:
     """Run an iterative Qwen + Ollama coding loop with local file & test tools."""
     files_preview = list_project_files(workspace, max_files=60)
     workspace_summary = "\n".join(f"- {f}" for f in files_preview) or "(empty)"
-    messages: list[dict[str, str]] = [
+    messages: list[dict[str, Any]] = [
         {"role": "system", "content": CODING_SYSTEM_PROMPT},
         {
             "role": "user",
@@ -272,25 +401,38 @@ def run_coding_agent(
     for step in range(1, max_steps + 1):
         if on_event:
             on_event("thinking", f"Step {step}/{max_steps}: asking {model}...")
-        reply = client.chat(model=model, messages=messages)
-        tool_call = parse_tool_call(reply)
-        if not tool_call:
+
+        if hasattr(client, "chat_turn"):
+            reply, native_calls = client.chat_turn(
+                model=model, messages=messages, tools=OLLAMA_TOOLS
+            )
+        else:
+            reply = client.chat(model=model, messages=messages)
+            native_calls = []
+
+        tool_calls = native_calls
+        if not tool_calls:
+            parsed = parse_tool_call(reply)
+            if parsed:
+                tool_calls = [parsed]
+
+        if not tool_calls:
             return reply
 
-        tool_name, args = tool_call
-        if on_event:
-            on_event("tool", f"{tool_name}({json.dumps(args)})")
-
-        tool_output = execute_coding_tool(workspace, tool_name, args)
-        if on_event:
-            on_event("tool_result", tool_output[:800])
-
         messages.append({"role": "assistant", "content": reply})
-        messages.append(
-            {
-                "role": "user",
-                "content": f"Tool `{tool_name}` output:\n```\n{tool_output}\n```",
-            }
-        )
+        for tool_name, args in tool_calls:
+            if on_event:
+                on_event("tool", f"{tool_name}({json.dumps(args)})")
+
+            tool_output = execute_coding_tool(workspace, tool_name, args)
+            if on_event:
+                on_event("tool_result", tool_output[:800])
+
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"Tool `{tool_name}` output:\n```\n{tool_output}\n```",
+                }
+            )
 
     return "Reached max coding steps. Ask me to continue if more edits are needed."

@@ -24,8 +24,16 @@ class FakeOllamaClient:
 
 def test_parse_tool_call_extracts_json() -> None:
     reply = '```tool\n{"tool": "read_file", "args": {"path": "app.py"}}\n```'
-    parsed = parse_tool_call(reply)
-    assert parsed == ("read_file", {"path": "app.py"})
+    assert parse_tool_call(reply) == ("read_file", {"path": "app.py"})
+
+    raw_qwen = '{"name": "write_file", "arguments": {"path": "index.html", "content": "<h1>Hi</h1>"}}'
+    assert parse_tool_call(raw_qwen) == (
+        "write_file",
+        {"path": "index.html", "content": "<h1>Hi</h1>"},
+    )
+
+    flat = '```json\n{"tool": "write_file", "path": "a.txt", "content": "ok"}\n```'
+    assert parse_tool_call(flat) == ("write_file", {"path": "a.txt", "content": "ok"})
 
 
 def test_execute_coding_tool_read_and_edit(tmp_path: Path) -> None:
